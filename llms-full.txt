@@ -45,7 +45,7 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
 | Settings | `player.json`, `hud.json`, `inventory.json` |
 | Gameplay | `items/<id>.json`, `mobs/<id>.json`, `quests/<id>.json` |
 | Visuals | `models/<id>.json`, `prefabs/<id>.json` |
-| Flight | `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
+| Ground vehicles and flight | `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
 | Sound | `audio/<id>.wav` |
 | Code | `scripts/server.luau` and `scripts/<id>.luau` modules. Any module requires the entry script. |
 
@@ -145,6 +145,7 @@ Both `event` and `subject` are strings. An empty subject is `""`. These are all 
 | `zone_leave` | Zone ID. Player exits or dies while inside. |
 | `timer` | Timer ID. A one-shot timer for this player expires. |
 | `talk` | NPC ID. Accepted in-range interaction, limited to once per second per player. |
+| `action` | Map action ID. The server checks the current prop and distance again before calling the handler. Living players on foot with inventory closed can request up to five actions per second. |
 | `quest_accept` | Quest ID. A quest becomes active. |
 | `quest` | Quest ID. Successful hand-in at its giver. |
 | `attack` | Equipped item ID. Accepted melee swing or projectile launch. A hit is not guaranteed. |
@@ -164,6 +165,8 @@ There is no generic disconnect, chat, collision, item pickup, dialogue choice or
 | `x`, `z` | Horizontal position in world units |
 | `hp` | Current integer health. Zero means dead. |
 | `seconds` | Whole seconds on this world's simulation clock, shared across players |
+| `now` | Unix time in whole seconds, including time the world spent empty |
+| `target` | Prop ID on a targeted action, otherwise an empty string. A targeted action also supplies `model`, `target_x` and `target_z`. |
 | `state` | Temporary string-to-integer map for this player |
 | `saved` | Per-player, per-world string-to-integer map backed by profile saves |
 | `items` | Item definition ID to total quantity, including equipment. Missing kinds are `nil`. |
@@ -172,10 +175,12 @@ The fourth argument `world` is a shared string-to-integer map. Read `world.arriv
 
 ### Returned actions
 
-Combine different rows in one flat table. Each key can appear once. All actions target the current player unless described otherwise. The engine processes fields independently in the order below. Invalid or inapplicable fields can be ignored silently. There is no transaction or success return.
+Combine fields in one table. The engine validates and applies `take`, `produce` and `prop` together before the other fields. If this group fails, the player sees a notice and the engine skips the entire result. Other fields apply independently and may be ignored when invalid. Player profiles and shared world state save separately.
 
 | Fields | Effect and requirements |
 | --- | --- |
+| `take`, `produce` | Item IDs mapped to positive integer counts, up to 32 units on each side. The engine takes unequipped items first, then fits all outputs into the remaining space. |
+| `prop` | Create, replace, schedule or remove a shared placement. See [Interactive props](#interactive-props). |
 | `notice` | Temporary message for this player, up to 140 bytes |
 | `hud` | Set custom HUD text, up to 100 bytes. Use `""` to clear it. |
 | `player_key`, `player_value` | Write one integer to `player.state` |
@@ -186,6 +191,7 @@ Combine different rows in one flat table. Each key can appear once. All actions 
 | `mob_id`, `mob_order` | Numeric spawn slot and one of `"follow"`, `"passive"`, `"aggressive"`, `"retaliate"`, `"reset"`. Reset restores the default disposition. |
 | `give` | Item ID. Stow one copy if defined and space is available. A simultaneous saved flag can succeed even if the item doesn't fit. |
 | `heal` | Integer 0–255. Heals a living player up to max HP. |
+| `damage` | Integer 1–255. Damages a living player on foot before healing and triggers normal death and respawn rules. |
 | `x`, `z` | Move a living player outside a vehicle to a finite, unobstructed in-bounds position. Provide both coordinates. |
 | `key`, `value` | Write one integer to shared `world` state |
 
@@ -256,6 +262,7 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | `landscape` | Meadow palette object. Keys `grass`, `flowers`, `fence`, `trees` and `hills` each take 2–8 colors. Include `grass` to enable flowers. |
 | `sound_sets` | Model IDs mapped to arrays of 1–8 clip IDs. See [Audio](#audio). |
 | `objects`, `prefabs`, `decorations` | Colliding placements, optional inline prefab definitions and visual-only placements |
+| `actions`, `props`, `meters` | Up to 24 key bindings, 64 initial interactive props and 4 HUD meters. Each dictionary uses valid IDs. |
 | `talk_range`, `npcs` | Interaction distance 0.1–10, default 3. Up to 32 NPCs. |
 | `portals` | Up to 8 fixed destination gates |
 | `mobs`, `vehicles` | Mob spawn dictionary and vehicle placement array |
@@ -263,6 +270,42 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | `locations` | Up to 64 named `[x,z]` points clear of walls and objects for scripted resets |
 
 The host adds models, decoded sounds, movement and HUD settings. Keep these in their dedicated files. A zone has no automatic visual marker, so place a landmark where players should enter.
+
+### Interactive props
+
+These map fields define a key that acts on the nearest matching prop, a global shortcut and a meter bound to `player.saved.food`.
+
+```json
+{
+  "actions": {
+    "pick": {"key":"F","label":"Pick berries","reach":2.5},
+    "eat": {"key":"G","label":"Eat a berry"}
+  },
+  "props": {"north": {"x":0,"z":3,"model":"fruit","action":"pick"}},
+  "meters": {"food": {"label":"Fullness","color":"ffbd62","max":100}}
+}
+```
+
+A positive `reach` up to 8 targets a prop. Zero or omitted reach makes the action global. Targeted actions can share a key. Global keys must be exclusive. Use one character from `1234567890BCFGHIJKLNOPRTUXYZ`. Action labels allow 40 bytes. Meter labels allow 20 bytes and require a positive maximum and RGB color.
+
+```luau
+return function(event, player, subject)
+    if event == "action" and subject == "pick" then
+        return {
+            produce = {berry = 2},
+            prop = {id = player.target, model = "bush",
+                next = {after = 25, model = "fruit", action = "pick"}}
+        }
+    elseif event == "action" and subject == "eat" then
+        return {take = {berry = 1}, save_key = "food",
+            save_value = math.min(100, (player.saved.food or 0) + 10)}
+    end
+end
+```
+
+Props are visual and nonblocking. Each replacement needs a listed model. New placements require `x` and `z`. Existing positions and optional yaw carry forward. Omitting `action` or `next` clears that field. Use `prop = {id = player.target, remove = true}` to remove a prop. The host tracks up to 128 overrides including removed map placements.
+
+One optional `next` stage changes the model and optional action after 1–31,536,000 seconds. The server checks the deadline when simulation resumes. World storage preserves overrides and deadlines across restarts.
 
 ### Models and prefabs
 
@@ -329,7 +372,7 @@ List `player.json` to override any of these defaults. Times are in seconds.
 | `regen_per_second` | 5, integer 0–60 |
 | `respawn_seconds` | 1.5, range 0–300 |
 
-In `hud.json` use any of `progress`, `quests`, `banner`, `flight`, `interaction`, `pack` and `custom`. Each widget can set `offset` as two signed 16-bit pixel offsets, `label` up to 60 bytes, `color` and `hidden`. Defaults are zero offset, built-in text and color, and visible when relevant. The custom widget displays the label followed by the script's `hud` text. It disappears when that text is empty.
+In `hud.json` use any of `progress`, `quests`, `banner`, `flight`, `interaction`, `pack`, `actions`, `meters` and `custom`. Each widget can set `offset` as two signed 16-bit pixel offsets, `label` up to 60 bytes, `color` and `hidden`. Defaults are zero offset, built-in text and color, and visible when relevant. The custom widget displays the label followed by the script's `hud` text. It disappears when that text is empty.
 
 ```json
 {
@@ -559,6 +602,21 @@ Optional top-level `health` is an integer 1–255. Omitting it uses the rig's br
   }
 }
 ```
+
+### Ground vehicles
+
+A ground vehicle uses the same variant and map placement format as a helicopter. Its base settings include a `drive` object. WASD controls throttle, reverse and steering. Space brakes and reduces lateral grip. F exits.
+
+```json
+{
+  "model":"kart", "boarding_reach":3.6, "exit_offset":2.3, "parked_radius":1.85,
+  "hull_pivot":0, "hull_height":1.36, "hull_half_width":1, "hull_front":1.78, "hull_back":1.78,
+  "boundary_margin":1.55, "landing_clearance":1.5, "obstacle_height":2,
+  "drive":{"speed":23,"reverse":7,"acceleration":12,"brake":19,"coast":3,"steering":2.35,"grip":16}
+}
+```
+
+Forward speed is 1–40 units per second and reverse is 0 up to forward speed. Acceleration is 0.1–60, braking 0.1–80 and coasting deceleration 0.1–20. Steering is 0.1–6 radians per second and lateral grip is 0.1–60. Clearance must be at least 0.5 and fit inside the boundary margin.
 
 ### Vehicles and flight
 
