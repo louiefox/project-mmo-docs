@@ -18,7 +18,19 @@ export default {
     }
 
     // Fetch only public assets, without forwarding game cookies or authorization.
-    const page = await fetch(origin + path, { method: request.method, redirect: 'error' });
+    let page;
+    try {
+      page = await fetch(origin + path, { method: request.method, redirect: 'manual' });
+      if (page.status >= 300 && page.status < 400) {
+        throw new Error('Unexpected redirect from the documentation origin');
+      }
+    } catch (error) {
+      console.error('Could not fetch documentation', path, error);
+      return new Response('Documentation temporarily unavailable.', {
+        status: 502,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
     const headers = new Headers(page.headers);
     headers.delete('Set-Cookie');
     headers.set('Cache-Control', page.ok ? 'public, max-age=60' : 'no-store');
