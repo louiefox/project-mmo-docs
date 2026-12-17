@@ -87,6 +87,7 @@ In `scripts/server/`, register listeners with `hook.Add(event, id, callback)`. A
 | `Update` | `dt` | After combat and before ECS systems, with elapsed simulation seconds |
 | Player events | `player, subject` | After ECS systems. See [Events and subjects](#events-and-subjects). |
 | `Input` | `player, key, entity` | After player events, for validated presses of bound keys. Global keys pass nil for the entity. |
+| `MenuAction` | `player, action` | A client requests an action by ID. Check the ID, inventory and all gameplay conditions in the server listener. |
 
 Listeners run in registration order. Reusing an ID replaces that listener in place. Use `hook.Remove(event, id)` to unsubscribe. Removals take effect immediately and new callbacks start on the next dispatch. A non-nil return, including false, stops the remaining listeners for that event. `hook.Run("Harvested", player)` dispatches a custom event and returns the first non-nil result. Only the engine can dispatch built-in events.
 
@@ -143,6 +144,9 @@ In `scripts/client/`, register callbacks with `hook.Add(event, id, callback)`. T
 | `Update` | `dt` | Each active frame, with elapsed seconds |
 | `Input` | `key, pressed` | Gameplay key press or release, ignoring repeats |
 | `Draw` | None | Each HUD redraw. Registering a drawing listener requests a redraw each active frame. |
+| `DrawMenu` | `menu` | Draw the open menu in place of the gameplay HUD. |
+| `Click` | `menu, button` | Left mouse press and release on the same enabled menu button. |
+| `DrawWorld` | `entity` | Draw a camera-facing panel on a nearby entity with a `Position` component. |
 
 Drawing and updates continue while driving and while receiving per-player data during respawn. Gameplay key listeners run on foot. Opening a menu, entering chat or losing focus releases held keys. Input listeners can observe letters, digits, arrows, Shift and Space. Server input bindings still process gameplay independently.
 
@@ -176,13 +180,55 @@ hook.Add("Draw", "Lamp.reticle", reticle)
 
 Event names and IDs are case-sensitive string literals of 1–64 bytes. Listeners run in registration order. Reusing an ID within an event replaces its callback. `hook.Remove("Draw", "Lamp.prompt")` removes that listener. New listeners start on the next dispatch. A bare `return` or `return nil` ends only that callback. Any other return value, including false, stops the remaining listeners for that event.
 
-Use `hook.Run("LampChanged", value)` to dispatch a custom event with up to eight arguments. Only the engine can dispatch the four built-in events. Dispatch supports eight levels of nesting and 1,024 statements across a chain of listeners.
+Use `hook.Run("LampChanged", value)` to dispatch a custom event with up to eight arguments. Only the engine can dispatch built-in events. Dispatch supports eight levels of nesting and 1,024 statements across a chain of listeners.
 
 ### Local drawing
 
 The client accepts a bounded Luau subset with inline and named local callbacks, local declarations and assignment, field access, arithmetic, concatenation, comparisons, boolean operators, conditionals, returns and `math.min/max/clamp/floor/ceil/abs`. Use short unescaped strings. Loops, arbitrary function calls and engine access are unavailable. Client and shared files together have a source limit of 16 KiB and 4,096 tokens.
 
 `view.target` contains the focused entity's components, `id` and horizontal `distance`, or nil. The local player also has `view.data`, `view.items`, `view.saved`, `view.now`, `view.width` and `view.height`. Drawing uses pixel coordinates from the top left and RGB or RGBA hex colors. Up to 64 calls can draw per frame with `draw.text(x,y,text,size,color)`, `draw.rect(x,y,width,height,color)`, `draw.line(x1,y1,x2,y2,color)` and `draw.circle(x,y,radius,color)`.
+
+### Menus and buttons
+
+Call `ui.open("ledger")` from `Start` on foot, a key press or a button click. Register a `DrawMenu` listener first. While the menu is open, the pointer controls the menu and gameplay input stops. Simulation and client updates continue. Escape always closes the menu. Use `view.menu`, `view.mouseX` and `view.mouseY` for custom rendering.
+
+```luau
+hook.Add("Input", "Ledger.open", function(key, pressed)
+    if key == "J" and pressed then ui.open("ledger") end
+end)
+
+hook.Add("DrawMenu", "Ledger.draw", function(menu)
+    if menu ~= "ledger" then return end
+    draw.rect(0, 0, view.width, view.height, "07150fca")
+    local x = view.width / 2 - 90
+    local y = view.height / 2 - 44
+    draw.button("mill", x, y, 180, 40, "Mill seeds", "92e5ad", "16281f", (view.items.wheat or 0) >= 2)
+    draw.button("close", x, y + 48, 180, 40, "Close", "304b3a", "fff3d7", true)
+end)
+
+hook.Add("Click", "Ledger.click", function(menu, button)
+    if menu ~= "ledger" then return end
+    if button == "mill" then ui.send("mill") end
+    if button == "close" then ui.close() end
+end)
+```
+
+`draw.button(id, x, y, width, height, label, fill, textColor, enabled)` draws up to 24 buttons per menu. Use unique IDs. Each click can send one literal action ID with `ui.send`. The server accepts these requests from living players on foot with inventory closed. They share the key press rate limit. A request does not prove that a menu was open. Keep exchanges and permission checks in `MenuAction`.
+
+### World-space panels
+
+In `DrawWorld`, use the normal drawing primitives on a transparent 320 × 96 canvas. `draw.billboard(height, width)` sets the center height above the entity and the panel width in world units. The defaults are 1.5 and 2. The panel faces the camera and scenery can obscure it.
+
+```luau
+hook.Add("DrawWorld", "Farm.bin", function(entity)
+    if not entity.SeedBin or entity.distance > 12 then return end
+    draw.billboard(1.6, 2)
+    draw.rect(8, 8, 304, 80, "16281ff5")
+    draw.text(72, 58, "SEED BIN", 32, "ffd675")
+end)
+```
+
+The callback receives the entity's components, `id` and horizontal `distance`. The client considers entities within 24 units in nearest-first order. The pass shares a limit of 12 panels, 96 drawing operations and 1,024 statements per frame. Panels are display-only and hide while a menu is open.
 
 ### Simulation hooks
 
