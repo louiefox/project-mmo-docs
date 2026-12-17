@@ -380,9 +380,22 @@ Add `"objects": [{"prefab":"post","x":3,"z":-4}]` to the map. For a purely visua
 | `model` | Collision type `blocks`, `wall`, `prism` or `sphere` |
 | `visual` | ID of a listed model file |
 | `size` | Collision dimensions `[width,height,depth]`, each 0.1–30. Match the model's extents. |
-| `player_radius` | 0.1–15. Keep each placement this far inside the field. Walls use this as padding on an axis-aligned rectangle and require zero yaw. Other types use a circle for movement. |
+| `player_radius` | Required for fixed objects, 0.1–15. Keep each placement this far inside the field. Fixed walls use this as padding on an axis-aligned rectangle and require zero yaw. Other fixed types use a circle for movement. |
+| `rigid_body` | Optional object. Use `{}` for a pushable prop with default physics. The server uses the oriented collision shape and `size` for contact and ignores `player_radius`. |
 | `clears_ground` | Optional boolean for meadow clearings, default false |
 | `light` | Optional object with `color`, `height` from −30 to 30, `range` 0.1–20 and `energy` 0–10 |
+
+For a pushable crate, a prefab can use `{"model":"blocks","visual":"crate","size":[1,1,1],"rigid_body":{"mass":8}}`. Place it in `objects` as usual. An optional placement `y` sets the initial base height from 0 to 100, default 0. Center the crate model at `[0,0.5,0]`. Rigid spheres need equal dimensions. Keep the entire shape inside the field.
+
+The server simulates gravity, pushes and projectile impacts for all players. Bodies reset when the world reloads. All `rigid_body` fields are optional.
+
+| Field | Range | Default |
+| --- | --- | --- |
+| `mass` | 0.1–1000 kg | 5 |
+| `friction` | 0–2 | 0.5 |
+| `restitution` (bounce) | 0–1 | 0.1 |
+| `linear_damping` | 0–20 | 0.2 |
+| `angular_damping` | 0–20 | 0.4 |
 
 A model file is an array of 1–128 parts. Center a standing part at half its height to rest it on the ground.
 
