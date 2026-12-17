@@ -1,0 +1,698 @@
+# World creator guide
+
+Build a Project MMO engine 1 world with JSON and server-side Luau. Publish it on GitHub and open a portal to it in the game.
+
+## Getting started
+
+### Create a world
+
+A world is a standalone repository. You can author it with a text editor alone. The Project MMO host runs the simulation and the client draws the world. You can leave the server and Godot projects untouched.
+
+1. Choose the first thing players see and do. Pick a short map ID such as `harbor`.
+2. Put `world.json` at the repository root. Its `entry_map` selects one file at `maps/<id>.json`. These two files are enough for a walkable world.
+3. Place spawns, landmarks and interaction zones on the X/Z plane. Add definitions for the features you use. List each additional runtime file once in `files`.
+4. Add `scripts/server.luau` for custom behavior. The server sends events to one function. Return a table to request changes.
+5. When the owner is ready to publish, put the files on the default branch of a public GitHub repository. See [Publish and enter](#publish-and-enter).
+
+**Working with an agent?** On the [docs site](https://louiefox.github.io/project-mmo-docs/), use **Copy agent prompt** and add the setting, what players do, and what counts as success. The complete [plain-text guide](https://louiefox.github.io/project-mmo-docs/llms-full.txt) also works as a single attachment.
+
+### Manifest and paths
+
+For example, this `world.json` requests a map, one HUD configuration and a script. Omit optional files you don't use. An empty `files` array is valid.
+
+```json
+{
+  "name": "Harbor",
+  "engine_version": 1,
+  "entry_map": "harbor",
+  "max_players": 12,
+  "files": ["hud.json", "scripts/server.luau"]
+}
+```
+
+| Field | Contract |
+| --- | --- |
+| `name` | 1–64 UTF-8 bytes, visible text, no control characters |
+| `engine_version` | Integer `1` |
+| `entry_map` | Map ID only. The host automatically fetches `maps/harbor.json` in this example. |
+| `max_players` | Integer 1–16 |
+| `files` | Optional array of up to 96 unique, case-sensitive paths. Exclude the manifest, maps and documentation. |
+
+**Allowed paths** are exactly the following. Each `<id>` is 1–64 ASCII letters, digits, underscores or hyphens. A file's ID is the filename without the extension. Use that ID to link definitions. Avoid nested folders.
+
+| Purpose | Paths |
+| --- | --- |
+| Settings | `player.json`, `hud.json`, `inventory.json` |
+| Gameplay | `items/<id>.json`, `mobs/<id>.json`, `quests/<id>.json` |
+| Visuals | `models/<id>.json`, `prefabs/<id>.json` |
+| Matches and flight | `game_modes/<id>.json`, `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
+| Sound | `audio/<id>.wav` |
+| Code | `scripts/server.luau` and `scripts/<id>.luau` modules. Any module requires the entry script. |
+
+Use UTF-8 JSON with double quotes, no comments, no trailing commas and only documented fields. Most records reject unknown keys. Numbers in package JSON must have absolute value at most 1,000,000, with tighter limits below. Colors are six RGB hex digits without `#`. Text lengths are measured in UTF-8 bytes.
+
+| Download | Maximum bytes |
+| --- | --- |
+| `world.json` | 8,192 |
+| Each model | 131,072 |
+| Each other file including the map | 65,536 |
+| Entry map plus all files combined, excluding the manifest | 524,288 |
+
+### Publish and enter
+
+1. Publish the contents at the root of a public GitHub repo. The default branch must contain `world.json` directly. A nested project folder or a ZIP alone won't load. Keep credentials and private data out of the repository.
+2. In [Project MMO](https://brickwall.dev/mmo/), open **Game menu** while standing on the ground. Face a clear spot at least 2.5 units ahead.
+3. Paste `https://github.com/owner/repo` into the repository field and choose **Create portal**. Use the repository URL without a branch, subfolder or file suffix. Walk into the portal.
+4. Share that same repository URL with other players. If the destination already has a portal here, use the existing one. The host allows up to three created portals per owner in a world and 24 total portals including fixed ones.
+
+The host resolves the default branch to a commit and downloads all assets from that revision. Changes on a feature branch are invisible until merged. Keep the same repository identity for continuity of world and player saves. For update failures see [Diagnostics](#diagnostics).
+
+## Luau scripting API
+
+### Handler and modules
+
+`scripts/server.luau` must return a function with the signature `function(event, player, subject, world)`. Each call concerns one player. Return nothing or `nil` to do nothing, or return **one table** of actions. Inputs are snapshots. Assigning to `player.hp` or `world.count` changes only your local copy.
+
+This example uses the `pier` zone from [Map and zones](#map-and-zones). Entering shows a personal visit counter and schedules a hint. Leaving clears the counter. The timer checks whether the player is still there.
+
+```luau
+return function(event, player, subject, world)
+    if event == "zone_enter" and subject == "pier" then
+        local visits = (player.saved.visits or 0) + 1
+        return {
+            hud = "Pier visits " .. visits,
+            save_key = "visits", save_value = visits,
+            player_key = "at_pier", player_value = 1,
+            timer = "hint", after = 3
+        }
+    elseif event == "zone_leave" and subject == "pier" then
+        return {hud = "", player_key = "at_pier", player_value = 0}
+    elseif event == "timer" and subject == "hint" and player.state.at_pier == 1 then
+        return {notice = "Follow the lights to shore."}
+    end
+end
+```
+
+**Modules** also return a function. List both files in the manifest. The host evaluates module files first, then exposes their functions by filename in `modules`. Access other modules inside a returned function because `modules` is installed after module initialization. Use `modules["high-tide"]` for hyphenated IDs.
+
+For example, `scripts/tides.luau` can return a function that counts shared visits.
+
+```luau
+return function(world)
+    local n = (world.arrivals or 0) + 1
+    return {key = "arrivals", value = n, notice = "Arrival " .. n}
+end
+```
+
+Call it from the main handler. Only the table returned by the main handler reaches the engine.
+
+```luau
+return function(event, player, subject, world)
+    if event == "zone_enter" and subject == "pier" then
+        return modules.tides(world)
+    end
+end
+```
+
+### Events and subjects
+
+Both `event` and `subject` are strings. An empty subject is `""`. These are all events emitted by engine 1.
+
+| Event | Subject and trigger |
+| --- | --- |
+| `join` | Empty. Player joins or their profile is restored. Make setup safe to repeat. |
+| `tick` | Empty. Normally once per second **per player**. Use `player.seconds` for elapsed time. |
+| `death` | Empty. Player HP reaches zero. |
+| `respawn` | Empty. Player returns to life. |
+| `zone_enter` | Zone ID. Living player enters inclusive bounds, including spawning inside. |
+| `zone_leave` | Zone ID. Player exits or dies while inside. |
+| `timer` | Timer ID. A one-shot timer for this player expires. |
+| `talk` | NPC ID. Accepted in-range interaction, limited to once per second per player. |
+| `quest_accept` | Quest ID. A quest becomes active. |
+| `quest` | Quest ID. Successful hand-in at its giver. |
+| `attack` | Equipped item ID. Accepted melee swing or projectile launch. A hit is not guaranteed. |
+| `kill` | Mob definition ID, such as `boar`. Sent to the killer. |
+| `mob_spawned` | New mob slot as decimal text, queued after a successful summon. Use `tonumber(subject)` for orders. |
+| `match_join` | Empty. Player receives an arena slot. |
+| `match_start` | Empty. Player starts a round. |
+| `player_kill` | Victim's numeric player ID as decimal text. Sent to the shooter on a lethal PvP shot. |
+| `match_end` | Empty. Remaining participants exit after the finish delay. |
+
+There is no generic disconnect, chat, collision, item pickup, dialogue choice or vehicle callback. Use zones, timers, quests and the available player fields for interactions.
+
+### Player and world
+
+| Player field | Value at dispatch |
+| --- | --- |
+| `id` | Numeric session player ID. It can change on reconnect. |
+| `name` | Display name string |
+| `level` | Integer 1 plus total XP divided by 100, rounded down |
+| `x`, `z` | Horizontal position in world units |
+| `hp` | Current integer health. Zero means dead. |
+| `seconds` | Whole seconds on this world's simulation clock, shared across players |
+| `state` | Temporary string-to-integer map for this player |
+| `saved` | Per-player, per-world string-to-integer map backed by profile saves |
+| `items` | Item definition ID to total quantity, including equipment. Missing kinds are `nil`. |
+| `team` | Zero-based arena team index, or `nil` without a slot |
+| `in_match` | Boolean. True when assigned to a slot in an active match. |
+| `match_players` | Occupied slot count, including waiting players |
+| `match_capacity` | Arena spawn count, zero without an arena |
+| `score` | Current team score, or `nil` without a slot |
+
+The fourth argument `world` is a shared string-to-integer map. Read `world.arrivals` directly. Missing entries are `nil`, so use `(world.arrivals or 0) + 1`. Luau treats zero as truthy. Compare flags explicitly, for example `player.state.ready == 1`.
+
+### Returned actions
+
+Combine different rows in one flat table. Each key can appear once. All actions target the current player unless described otherwise. The engine processes fields independently in the order below. Invalid or inapplicable fields can be ignored silently. There is no transaction or success return.
+
+| Fields | Effect and requirements |
+| --- | --- |
+| `notice` | Temporary message for this player, up to 140 bytes |
+| `hud` | Set custom HUD text, up to 100 bytes. Use `""` to clear it. |
+| `player_key`, `player_value` | Write one integer to `player.state` |
+| `save_key`, `save_value` | Write one integer to `player.saved` and queue a profile save when changed |
+| `timer`, `after` | Schedule the timer ID after 0.05–3,600 seconds. Reusing an ID replaces its deadline. |
+| `team` | Assign a slotted player to a valid zero-based team before a match starts |
+| `start_match` | Boolean `true` requests an immediate start from a slotted player. Minimum player and opposing team requirements still apply. |
+| `points` | Integer 0–255 added to this player's team in a live, unfinished match. Automatic kill points also apply. |
+| `credit` | Custom objective target ID. Advance matching active quests by one up to their goals. Use the target ID even when the quest filename differs. |
+| `spawn_mob`, `spawn_x`, `spawn_z`, optional `follow` | Summon a defined mob at a finite clear point. Set `follow = true` to follow this player. Requires a free slot under the 48-mob cap. |
+| `mob_id`, `mob_order` | Numeric spawn slot and one of `"follow"`, `"passive"`, `"aggressive"`, `"retaliate"`, `"reset"`. Reset restores the default disposition. |
+| `give` | Item ID. Stow one copy if defined and space is available. A simultaneous saved flag can succeed even if the item doesn't fit. |
+| `heal` | Integer 0–255. Heals a living player up to max HP. |
+| `x`, `z` | Move a living player outside a vehicle to a finite, unobstructed in-bounds position. Provide both coordinates. |
+| `key`, `value` | Write one integer to shared `world` state |
+
+For example, to summon and later command a companion, define `fox` in `mobs/fox.json` and `keeper` as an NPC. Choose a clear point for the summon. Slot zero is valid.
+
+```luau
+return function(event, player, subject, world)
+    if event == "talk" and subject == "keeper" then
+        if player.state.fox_slot ~= nil then
+            return {mob_id = player.state.fox_slot, mob_order = "follow"}
+        end
+        return {spawn_mob = "fox", spawn_x = 4, spawn_z = 2, follow = true}
+    elseif event == "mob_spawned" then
+        return {player_key = "fox_slot", player_value = tonumber(subject)}
+    end
+end
+```
+
+The engine assigns initial slots from zero in sorted mob ID order, then placement order. Summons append slots and consume the same budget. Slots can change when the world reloads. A `mob_spawned` event identifies the slot only, so avoid issuing multiple outstanding summons if you need to distinguish their kinds.
+
+### State and runtime limits
+
+| Scope | Limits and lifetime |
+| --- | --- |
+| `player.state` | 32 keys per player. Temporary, including across ordinary death and respawn. Cleared on departure or script runtime replacement. |
+| `player.saved` | 32 keys per player in this world. Guests have session-only progress. Durable profile saves require a signed-in player and available storage. |
+| `world` | 128 keys shared by everyone in this world. Persisted when the host has world storage. |
+| Timers | 8 pending IDs per player. Removed when fired. Session-local. No cancel action. |
+
+State keys and timer IDs follow the manifest ID rules. State values are signed 32-bit integers, from −2,147,483,648 to 2,147,483,647. Existing keys can be overwritten at the cap. There is no delete action. Reuse a bounded set of names. A `tick` that increments a world counter will count players as well as seconds.
+
+**Sandbox.** Exposed globals are `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select` and `modules`. Use plain functions and tables. There is no `require`, `print`, `task`, `game`, file access, HTTP or client code. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. A runtime error disables scripting for the entire loaded world and clears queued events.
+
+**Scheduling.** The simulation runs at 60 steps per second. The server handles up to eight queued events per step. Ordinary events drop when the queue reaches 64. Per-player ticks are only enqueued once per second when fewer than 32 events are waiting. Blocked or departed players can miss events. Keep handlers short and avoid relying on exact event counts.
+
+## World setup
+
+### Map and zones
+
+The entry map needs `field_limit` and `player_spawns`. Everything else below is optional. Coordinates use the X/Z ground plane with Y up. Use radians for rotations and yaw.
+
+```json
+{
+  "field_limit": 32,
+  "player_spawns": [[0, 6], [2, 6]],
+  "generator": "flat",
+  "ground_color": "60797a",
+  "sky_color": "426584",
+  "horizon_color": "ffd2ad",
+  "zones": {"pier": [-3, -8, 3, -2]},
+  "talk_range": 3,
+  "npcs": [
+    {"id": "keeper", "title": "Harbor keeper", "greeting": "Walk out to the pier.",
+     "x": 2, "z": 3, "color": "c18c68"}
+  ]
+}
+```
+
+| Map field | Meaning |
+| --- | --- |
+| `field_limit` | 8–150. The square extends from minus this value to plus this value on each axis. |
+| `player_spawns` | 1–64 clear `[x,z]` pairs inside the field. Keep clear of walls, objects and parked vehicles. Space points at least one unit apart. |
+| `zones` | Up to 32 IDs mapped to `[minX,minZ,maxX,maxZ]` inside the field. Each minimum must be strictly below its maximum. Zones can overlap. |
+| `generator` | `"flat"` or `"meadow"`. Specify explicitly for predictable terrain. |
+| `ground_color`, `sky_color`, `horizon_color` | RGB hex strings. Ground color controls the flat surface. |
+| `meadow_seed` | Required integer for meadow generation. Reuse it for stable scenery. |
+| `grass_density`, `scatter_count` | Meadow density 0–200, default 68. Scatter count integer 0–200, default 84. |
+| `landscape` | Meadow palette object. Keys `grass`, `flowers`, `fence`, `trees` and `hills` each take 2–8 colors. Include `grass` to enable flowers. |
+| `sound_sets` | Model IDs mapped to arrays of 1–8 clip IDs. See [Audio](#audio). |
+| `objects`, `prefabs`, `decorations` | Colliding placements, optional inline prefab definitions and visual-only placements |
+| `talk_range`, `npcs` | Interaction distance 0.1–10, default 3. Up to 32 NPCs. |
+| `portals` | Up to 8 fixed destination gates |
+| `mobs`, `vehicles`, `arena` | Mob spawn dictionary, vehicle placement array and one optional match layout |
+
+The host adds models, decoded sounds, movement and HUD settings. Keep these in their dedicated files. A zone has no automatic visual marker, so place a landmark where players should enter.
+
+### Models and prefabs
+
+A model defines appearance. A prefab links a model to collision and lighting. An object places a prefab on the map. For a solid post, list `models/post.json` and `prefabs/post.json` in the manifest.
+
+**models/post.json**
+
+```json
+[
+  {"shape":"pole","position":[0,1,0],"size":[0.28,2,0.28],"color":"754537"},
+  {"shape":"gem","position":[0,2.2,0],"size":[0.5,0.7,0.5],"color":"ffc263","glow":true,"motion":"pulse"}
+]
+```
+
+**prefabs/post.json**
+
+```json
+{
+  "model": "blocks",
+  "visual": "post",
+  "player_radius": 0.55,
+  "size": [0.5, 2.55, 0.5],
+  "clears_ground": true,
+  "light": {"color":"ffbf77","height":2.2,"range":5,"energy":1.5}
+}
+```
+
+Add `"objects": [{"prefab":"post","x":3,"z":-4}]` to the map. For a purely visual placement use `"decorations": [{"visual":"post","x":3,"z":-4}]` instead. Each array allows 64 entries, with optional `yaw` defaulting to zero. Objects also accept an optional `color`. Inline `prefabs` is a dictionary keyed by ID and takes precedence over file definitions.
+
+| Prefab field | Format |
+| --- | --- |
+| `model` | Collision type `blocks`, `wall`, `prism` or `sphere` |
+| `visual` | ID of a listed model file |
+| `size` | Collision dimensions `[width,height,depth]`, each 0.1–30. Match the model's extents. |
+| `player_radius` | 0.1–15. Keep each placement this far inside the field. Walls use this as padding on an axis-aligned rectangle and require zero yaw. Other types use a circle for movement. |
+| `clears_ground` | Optional boolean for meadow clearings, default false |
+| `light` | Optional object with `color`, `height` from −30 to 30, `range` 0.1–20 and `energy` 0–10 |
+
+A model file is an array of 1–128 parts. Center a standing part at half its height to rest it on the ground.
+
+| Part field | Format |
+| --- | --- |
+| `shape` | `cube`, `round`, `plate`, `taper`, `pole`, `cone`, `gem`, `prism`, `cloth`, `profile` or `triangles`. At most one cloth part per model. |
+| `size`, `color` | Required XYZ dimensions 0.0001–30 each and RGB hex color |
+| `position`, `rotation` | Optional local XYZ triples, default zero. Position components −30 to 30. |
+| `anchor` | Optional rig attachment name up to 32 bytes |
+| `motion`, `ink`, `glow` | Optional motion `pulse` or `spark` on map objects. Outline defaults true and glow defaults false. |
+| `sides`, `profile` | For profile shapes, 3–20 sides and 2–16 bottom-to-top `[height,width,depth,zOffset]` rings. Components −30 to 30. |
+| `vertices` | For triangles, 3–768 XYZ triples grouped by threes. Components −30 to 30. |
+
+**Anchors.** Humans support `body`, `head` and `arms`, `elbows`, `thighs`, `knees`, `shins`, `feet` each suffixed with `0` or `1`. Equipment also supports `weapon`. Quadrupeds support `body`, `head` and `leg0` through `leg3`. Bipeds use `bone0` through `bone28`. Aircraft use `rotor` and `tail_rotor`. Align the geometry to the rig's local origin.
+
+### Players and HUD
+
+List `player.json` to override any of these defaults. Times are in seconds.
+
+| Key | Default and range |
+| --- | --- |
+| `speed` | 6, range 0.1–30 |
+| `jump_speed` | 7.9, range 0–30 |
+| `gravity` | 24, range 1–100 |
+| `max_hp` | 100, integer 1–255 |
+| `regen_delay` | 4, range 0–300 |
+| `regen_per_second` | 5, integer 0–60 |
+| `respawn_seconds` | 1.5, range 0–300 |
+
+In `hud.json` use any of `progress`, `quests`, `arena`, `flight`, `interaction`, `pack` and `custom`. Each widget can set `offset` as two signed 16-bit pixel offsets, `label` up to 60 bytes, `color` and `hidden`. Defaults are zero offset, built-in text and color, and visible when relevant. The custom widget displays the label followed by the script's `hud` text. It disappears when that text is empty.
+
+```json
+{
+  "custom": {"color":"ffce67","offset":[0,12]},
+  "pack": {"label":"Equipment"},
+  "flight": {"hidden":true}
+}
+```
+
+### NPCs and portals
+
+Each `npcs` entry needs a unique `id`, `title` up to 64 bytes, `greeting` up to 512 bytes, in-bounds `x` and `z`, and a skin `color`. Optional fields are `shop`, `hood`, `beard` booleans, `hair` color, `outfit` model ID, `jaw` 0–2 and `style` 0–3. Use `replies` to map up to six button labels of at most 64 bytes to responses of at most 512 bytes. An NPC with `shop: true` uses the world's offers.
+
+A fixed portal is an entry in the map's `portals` array with a repository `url`, a `name` up to 64 bytes and `x`, `z` strictly inside the field. Replace the sample destination with an actual public world.
+
+```json
+{
+  "portals": [
+    {"url":"https://github.com/owner/repo","name":"Uplands","x":8,"z":2}
+  ]
+}
+```
+
+### Items and inventory
+
+An `items/<id>.json` definition needs a nonempty `name` up to 80 bytes, a `model` ID, `tint` color and `size` in inventory cells, each axis an integer 1–6. Up to 40 item types are supported. Leave `slot` out for ordinary cargo. Optional `armor` is an integer 0–255. Optional `trail` is `[edge,tip]` with 0 < edge < tip ≤ 10.
+
+A weapon must use `slot` equal to `main` and define exactly one attack. Other slots cannot define attacks. All tick fields are integers at 60 ticks per second.
+
+```json
+{
+  "name": "Oar",
+  "model": "oar",
+  "tint": "945d38",
+  "size": [1,3],
+  "slot": "main",
+  "melee": {"damage":8,"reach":2,"half_angle_degrees":45,"interval_ticks":42,"impact_ticks":12}
+}
+```
+
+Melee requires damage 1–255, positive reach, a half angle of 0–180 degrees and 0 < impact ticks < interval ticks. A firearm instead uses `"firearm":{"damage":12,"speed":60,"interval_ticks":9}` with damage 1–255 and positive speed and interval.
+
+**inventory.json** requires `starter`, even if empty. Here the oar starts equipped. List the item, its model and the inventory in `world.json`.
+
+```json
+{
+  "starter": [{"kind":"oar","slot":"main"}],
+  "layout": {"pockets":[4,1],"pack_width":6,"loot":[4,3]},
+  "offers": [{"kind":"oar","buy":30,"sell":0,"keep_last":true}]
+}
+```
+
+| Setting | Rules |
+| --- | --- |
+| `starter` | Up to 64 placements. Use `kind` item ID and `slot` matching its equipment slot, `pockets` or `pack`. Grid `x` and `y` default to zero, `rotated` to false. Items must fit without overlap. |
+| `layout` | Optional. Pockets default 4×1, max 4×4. Loot defaults 4×3, max 4×3. Pack width defaults 6, range 1–6. All dimensions are positive integers. |
+| `layout.slots` | Up to nine unique IDs. Defaults are `helmet`, `chestplate`, `leggings`, `boots`, `shoulders`, `cloak`, `backpack`, `gloves`, `main`. Reserve `pack`, `pockets` and `loot` for grids. |
+| `layout.labels` | Optional map of slot IDs to display names up to 24 bytes |
+| `pack_rows` | Item field required for backpacks only. Use 1 through 7 minus pocket height. Equip a backpack for pack space. |
+| `offers` | Up to three shop entries with `kind`, nonnegative integer `buy` and `sell`, and optional `keep_last`. Community worlds get zero sell value. |
+| `retired` | Array of removed item IDs. Restoring an inventory discards these items. A retired ID cannot also be defined. |
+
+### Quests and rewards
+
+List `quests/<id>.json` and place its giver on the map. The player accepts and hands in the quest at that NPC. Include all five story strings and both reward numbers even when rewards are zero.
+
+```json
+{
+  "giver":"keeper",
+  "objective":"explore",
+  "target":"pier",
+  "goal":1,
+  "reward":{"xp":0,"coins":0},
+  "story":{
+    "title":"The old pier",
+    "offer":"Check the moorings at the pier.",
+    "reminder":"The pier is past the lantern.",
+    "objective":"Reach the pier",
+    "thanks":"The boats can come in now."
+  }
+}
+```
+
+| Objective | Target and credit |
+| --- | --- |
+| `kill` (default) | Mob type ID. Kill that type. |
+| `gather` | Unequippable item ID. Have the required quantity. |
+| `deliver` | Same as gather, with items consumed at hand-in. |
+| `talk` | NPC ID. Interact within talk range. |
+| `explore` | Zone ID. Enter it while alive. |
+| `escort` | Zone ID. Also set `escort` to the mob type ID and `goal` to 1. A living follower must be in the zone within four units of its living leader. |
+| `custom` | Any valid target ID. Return `{credit = "target_id"}` from a script. |
+
+Goals are positive integers, at most 64 for gather and deliver. **Community worlds** have mob XP, quest XP, quest coins and shop sell prices forced to zero. The host's configured home world can award these. Use saved counters, items or local progression for community rewards.
+
+### Audio
+
+List `audio/<id>.wav` clips in the manifest. Use nonempty 16-bit PCM WAV, mono or stereo, 8,000–96,000 Hz. Each file still has the 65,536 byte download limit. Map a model to one or more clips with a map field such as `"sound_sets":{"oar":["swing_a","swing_b"]}`. The client picks a clip for supported weapon and creature sounds. Luau cannot play arbitrary clips.
+
+## Creatures and multiplayer
+
+### Mobs and spawning
+
+List `mobs/<id>.json` and `models/<model>.json`. Add a dictionary such as `"mobs":{"boar":[[6,-4],[-8,5]],"skeleton":[[10,10]]}` to the map. Each key is a mob definition ID and each pair is a home position. Keep placements clear of obstacles inside the field. Leave space below 48 total for scripted summons.
+
+Each definition requires `name` up to 80 bytes, a listed `model`, nonnegative integer `xp`, nonnegative `respawn_seconds`, positive `leash` and a `behavior` object. Optional `temperament` values are `passive`, `retaliate` and `aggressive`. Only the two behavior types below are supported. Treat their nested fields as required.
+
+#### Quadrupeds
+
+Use `behavior.max_hp` from 1 to 255. Omit top-level `health`. Patrol points are offsets relative to home. Use an empty path to disable patrol. Set positive chase speed, patrol speed, speed per missing leg and attack cooldown that rounds to at least one tick. All `loot` item IDs must fit together in the loot grid.
+
+Supply 1–32 hit sections with positive radii and part `head` or `body`, four leg positions, up to 16 leg heights, a positive leg radius, ordered fallen leg span and a positive integer head projectile multiplier. Keep the model and hit volumes aligned.
+
+```json
+{
+  "name": "Wild boar",
+  "model": "boar",
+  "xp": 0,
+  "respawn_seconds": 10,
+  "leash": 9,
+  "temperament": "retaliate",
+  "behavior": {
+    "type": "quadruped",
+    "max_hp": 60,
+    "chase_speed": 4.2,
+    "turn_rate": 15,
+    "speed_per_missing_leg": 0.65,
+    "patrol_speed": 0.85,
+    "patrol_path": [
+      [1.6, 0.8],
+      [-1.4, 1.3],
+      [-0.8, -1.2],
+      [1.2, -0.9]
+    ],
+    "patrol_pause_seconds": 2,
+    "patrol_stagger_ticks": 37,
+    "return_pause_seconds": 1,
+    "ranged_heal_delay_seconds": 4,
+    "reaction_seconds": 0.5,
+    "attack": {
+      "reach": 1.45,
+      "damage": 10,
+      "height": 0.76,
+      "height_loss_per_leg": 0.05,
+      "low_height": 0.44,
+      "low_damage": 8,
+      "cooldown_seconds": 1.5,
+      "strike_ticks": 20
+    },
+    "body": {
+      "standing_height": 0.55,
+      "fallen_height": 0.36,
+      "head_offset_y": 0.06,
+      "head_offset_z": -0.45,
+      "head_melee_multiplier": 1.5,
+      "head_projectile_multiplier": 2,
+      "sections": [
+        {
+          "part": "head",
+          "z": -0.7,
+          "y": 0.61,
+          "radius": 0.29
+        },
+        {
+          "part": "body",
+          "z": -0.23,
+          "y": 0.635,
+          "radius": 0.37
+        },
+        {
+          "part": "body",
+          "z": 0.23,
+          "y": 0.55,
+          "radius": 0.34
+        }
+      ],
+      "legs": [
+        [-0.21, -0.33],
+        [-0.21, 0.33],
+        [0.21, -0.33],
+        [0.21, 0.33]
+      ],
+      "leg_heights": [0.09, 0.22, 0.34],
+      "leg_radius": 0.105,
+      "low_sweep_height": 0.35,
+      "leg_sweep_radius": 0.1,
+      "fallen_leg_radius": 0.11,
+      "fallen_leg_span": [0.2, 0.49]
+    },
+    "corpse_seconds": 60,
+    "loot": []
+  }
+}
+```
+
+#### Bipeds
+
+Optional top-level `health` is an integer 1–255. Omitting it uses the rig's breakable anatomy. Chase, limp and hop speeds must be positive. Use a `stop_fraction` of 0–1 and a windup that rounds to at least one tick.
+
+```json
+{
+  "name": "Skeleton",
+  "model": "skeleton",
+  "xp": 0,
+  "respawn_seconds": 10,
+  "leash": 7,
+  "temperament": "aggressive",
+  "behavior": {
+    "type": "biped",
+    "aggro_radius": 5,
+    "restore_seconds": 8,
+    "chase_speed": 3.35,
+    "limp_speed": 2.25,
+    "hop_speed": 1.45,
+    "stop_fraction": 0.86,
+    "windup_seconds": 0.25,
+    "punch_reach": 1,
+    "punch_damage": 12,
+    "punch_cooldown_ticks": 75,
+    "one_hand_cooldown_ticks": 90,
+    "bite_reach": 0.65,
+    "bite_damage": 7,
+    "bite_cooldown_ticks": 100,
+    "hit_tolerance": 0.12,
+    "max_target_height": 1.2,
+    "default_swing_height": 1.25
+  }
+}
+```
+
+### Arenas and scoring
+
+Add an `arena` object to the map. Players enter on foot by crossing its bounds. Each of the 2–16 clear spawn points defines one slot, separate from the map's player spawns. Keep the roof at 4–30, the rectangle strictly inside the field, spawns at least 0.5 units inside the rectangle and a clear exit more than one unit outside it. Allow space for walls and their padding.
+
+```json
+{
+  "arena": {
+    "bounds":[-10,-10,10,10],
+    "roof":6,
+    "exit":[0,13],
+    "spawns":[[-6,0],[6,0]],
+    "mode":"duel"
+  }
+}
+```
+
+List `game_modes/duel.json`. Mode settings override the layout goal. Without `mode`, specify `goal` on the arena and use four spawns to match the default assignment.
+
+```json
+{
+  "teams":[{"name":"Blue","color":"5ac6ff"},{"name":"Orange","color":"ff9360"}],
+  "assignment":[0,1],
+  "min_players":2,
+  "countdown_seconds":10,
+  "start_protection":2,
+  "respawn_protection":1,
+  "finish_seconds":5,
+  "reset_on_leave":true,
+  "kill_points":1,
+  "goal":10,
+  "scripted_start":false
+}
+```
+
+The example uses the defaults except for `assignment`, which defaults to `[0,1,0,1]`. Define 2 through slot count teams. Each needs a 1–16 byte name and a color. Assign a zero-based team index to every slot. The first `min_players` slots must include at least two teams. Choose a minimum from 2 through slot count that fits the world capacity.
+
+Protection times are 0–60 seconds. Countdown and finish delays are whole seconds 0–65,535. The goal is 1–100 and automatic kill points are 0–255. The finish delay runs before the exit and `match_end`. If `reset_on_leave` is true, a departure during play resets the round.
+
+With `scripted_start` true, request the start explicitly. To score kills exclusively in Luau, set `kill_points` to zero before using this handler. Otherwise scoring happens twice.
+
+```luau
+return function(event, player, subject, world)
+    if event == "match_join" and player.match_players >= 2 then
+        return {start_match = true}
+    elseif event == "player_kill" then
+        return {points = 1}
+    end
+end
+```
+
+### Vehicles and flight
+
+Engine 1 supports rotorcraft. Define a settings object in `vehicle_bases/helicopter.json`. A variant such as `vehicles/scout.json` gives it a display name and optional shallow overrides. The merged settings must contain every field, including a listed model. List the base, variant and model in `world.json`.
+
+```json
+{
+  "base": "helicopter",
+  "name": "Scout",
+  "overrides": {"model":"scout","paint":"3389ef"}
+}
+```
+
+Place up to eight with a map field like `"vehicles":[{"id":"scout_1","kind":"scout","x":12,"z":8,"yaw":0}]`. Each placement needs a unique nonempty stable ID for parked state. Keep the center inside the field minus `boundary_margin`, with landing clearance from obstacles, other craft and the arena.
+
+**Base settings** for the variant above follow. Its `model` comes from the variant.
+
+```json
+{
+  "paint": "ffb322",
+  "trim": "fff0ce",
+  "glass": "19748a",
+  "skid_extents": [0.89, 1.15, 1.43],
+  "rotor_radius": 2.96,
+  "rotor_thickness": 0.06,
+  "tail_contact": [3.19, 0.5, 0.62],
+  "rotor_mount": [0, 1.24, 0],
+  "tail_mount": [0.16, 0.45, 3.06],
+  "rotor_speed": 24,
+  "rotor_acceleration": 22,
+  "tail_rotor_ratio": 1.7,
+  "boarding_reach": 3,
+  "exit_offset": 1.8,
+  "parked_radius": 1.5,
+  "hull_pivot": 1.18,
+  "hull_half_width": 0.95,
+  "hull_height": 2.2,
+  "hull_front": 1.6,
+  "hull_back": 1.2,
+  "boundary_margin": 3.5,
+  "ceiling": 50,
+  "landing_clearance": 2.6,
+  "obstacle_height": 2.5,
+  "max_pitch": 0.48,
+  "max_roll": 0.56,
+  "tilt_seconds": 0.5,
+  "yaw_clearance": 0.85,
+  "turn_speed": 7,
+  "pedal_rate": 1.9,
+  "pedal_reduction": 0.7,
+  "bank_turn_rate": 1.8,
+  "yaw_response": 5,
+  "gravity": 14,
+  "idle_thrust": 11,
+  "lift_boost": 12,
+  "lift_cut": 6,
+  "drag": 0.42,
+  "speed_drag": 0.035,
+  "lateral_drag": 0.85,
+  "vertical_drag": 2
+}
+```
+
+| Group | Limits after merging |
+| --- | --- |
+| Body | `paint`, `trim` and `glass` are colors. Hull dimensions must be positive, hull pivot −2 to 2. Each skid, tail contact and mount component is −30 to 30. |
+| Rotors | Radius 0–30 and thickness 0–5. Speed and acceleration must be positive. |
+| Access | 0 < parked radius < exit offset ≤ boarding reach |
+| Clearance | Nonnegative boundary margin. Positive landing clearance and obstacle height. Ceiling at least obstacle height plus 4 and at most 1,000. |
+| Controls | Positive maximum pitch, maximum roll and yaw clearance. Tilt time at least 0.02 seconds, turn speed at least 0.01, yaw response above 0 and at most 30. |
+| Forces | Gravity above 0 and at most 100. Idle thrust, boost and cut each −100 to 100. Idle plus boost must exceed gravity and idle minus cut must fall below gravity. |
+| Drag | Drag 0–5, speed drag 0–0.1, lateral and vertical drag 0–10 |
+
+## Publishing support
+
+### Updates and saves
+
+The host can refresh an active world from a new default-branch commit. Preserve item IDs, quest IDs, vehicle IDs and saved keys across updates. Keep room for everyone currently connected. Restored inventories must still fit. Moving obstacles onto players, replacing occupied vehicles or changing an active arena can prevent a refresh.
+
+The host preserves player progress and shared world values across compatible updates. The Luau runtime, temporary state, timers and custom HUD are recreated. Avoid depending on `join` alone to rebuild transient state after a live update. When a refresh fails, the previous revision stays active.
+
+### Diagnostics
+
+In the game, open **World diagnostic** or **Game menu → Last world report** when available. Select **Copy report for agent** and send the complete report with the change you intended. It can include the repository, revision, failed phase, filename and error details.
+
+| Report or symptom | What to check |
+| --- | --- |
+| Resolve default branch | Public access, exact repository URL and a commit on the default branch |
+| Download or parse | Root folder, filename case, missing files, byte limits, JSON syntax and unknown fields |
+| Validate world.json | Engine version, IDs, supported paths, duplicates, map excluded from `files` and entry script present if using modules |
+| Validate package | Missing model or other referenced ID, inaccessible spawn, invalid dimensions, incorrect inventory layout or missing Luau return function |
+| Apply update | Capacity, active inventories, occupied vehicles, match layout and new collisions |
+| Script disabled during an event | Fix the reported handler or module error and publish a corrected revision. A nil lookup, wrong return type or exceeded budget can disable all scripts. |
+| Action has no effect | Check exact action fields, data types, IDs, current player state, inventory space, placement and caps. Missing actions do not usually produce an error report. |
+| No XP or sell income | Community world reward restrictions apply even when the JSON contains a positive value. |

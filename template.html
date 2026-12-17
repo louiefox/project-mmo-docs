@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World creator docs · Project MMO</title>
+<meta name="description" content="Build and publish a Project MMO world. Explore the engine 1 Luau API, map format, assets and limits, or copy the complete guide for an agent.">
+<link rel="alternate" type="text/plain" href="./llms-full.txt" title="Complete world reference">
+<link rel="stylesheet" href="./style.css">
+<script defer src="./docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#guide">Skip to guide</a>
+<header>
+  <div class="bar">
+    <a href="./" class="brand">
+      <svg width="32" height="34" viewBox="0 0 32 34" aria-hidden="true">
+        <path fill="#abf8cf" d="M16 1 31 9 16 17 1 9Z"/>
+        <path fill="#60ce9f" d="M1 11 15 19V33L1 25Z"/>
+        <path fill="#368975" d="M31 11 17 19V33L31 25Z"/>
+      </svg>
+      Project MMO <span>Docs</span>
+    </a>
+    <a class="play" href="https://brickwall.dev/mmo/">Play game ↗</a>
+  </div>
+</header>
+<div class="layout">
+  <aside>
+    <div class="tools">
+      <label>
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <circle cx="8" cy="8" r="6"/><path d="m12 12 6 6"/>
+        </svg>
+        <input type="search" placeholder="Search docs" aria-label="Search docs" autocomplete="off">
+        <kbd>/</kbd>
+      </label>
+      <button id="toggle" aria-expanded="false" aria-controls="topics">Topics</button>
+    </div>
+    <nav id="topics" aria-label="World documentation">
+      <p id="results" role="status" hidden></p>
+      <!-- navigation -->
+    </nav>
+  </aside>
+  <main id="guide">
+    <div class="intro">
+      <svg class="art" viewBox="0 0 240 210" fill="none" aria-hidden="true">
+        <defs>
+          <g id="pine">
+            <path fill="#966744" d="M-4 0V-20H4V0L0 2Z"/>
+            <path fill="#54bc8a" d="M-16-15 0-49 16-15 0-7Z"/>
+            <path fill="#257663" d="M0-49 16-15 0-7Z"/>
+            <path fill="#8de6a7" d="M-12-30 0-59 12-30 0-24Z"/>
+            <path fill="#399a75" d="M0-59 12-30 0-24Z"/>
+          </g>
+          <linearGradient id="gate" x2="0" y2="1">
+            <stop stop-color="#69eee4"/><stop offset="1" stop-color="#297d89"/>
+          </linearGradient>
+        </defs>
+        <path fill="#1b3838" d="m16 131 105-52 104 52-104 55Z"/>
+        <path fill="#59433e" d="M16 113 121 164V195L16 143Z"/>
+        <path fill="#332e36" d="M225 113 121 164V195L225 143Z"/>
+        <path fill="#419775" d="M16 106 121 157V168L16 117Z"/>
+        <path fill="#236750" d="M225 106 121 157V168L225 117Z"/>
+        <path fill="#78c997" d="m16 106 105-52 104 52-104 52Z"/>
+        <path fill="#e8c58c" d="m80 138 39-20-16-8 38-19 16 8-23 11 16 8-55 28Z"/>
+        <use href="#pine" x="89" y="88"/><use href="#pine" x="58" y="107"/>
+        <path fill="#345457" d="M121 97V50L169 26V73L157 79V48L133 60V91Z"/>
+        <path fill="#899f94" d="m121 50-12-6 48-24 12 6Z"/>
+        <path fill="#537371" d="M121 97 109 91V44L121 50Z"/>
+        <path fill="url(#gate)" stroke="#a4fff0" stroke-width="3" d="M131 92V57L158 44V79Z"/>
+        <path stroke="#ecfffa" stroke-width="2" d="m139 72 9-5m-5-2v10"/>
+        <use href="#pine" x="185" y="108"/>
+        <g fill="#ffda8c"><path d="m75 119 3-8 3 8-3 2Z"/><path d="m161 125 3-8 3 8-3 2Z"/><path d="m151 133 3-8 3 8-3 2Z"/></g>
+      </svg>
+      <div class="eyebrow">World creation &nbsp; / &nbsp; Engine 1</div>
+      <h1><!-- title --></h1>
+      <!-- intro -->
+      <div class="actions">
+        <button id="prompt" hidden>Copy agent prompt</button>
+        <a id="full" href="./llms-full.txt">Full text for agents ↗</a>
+      </div>
+    </div>
+    <!-- article -->
+    <footer><a href="#guide">Back to top ↑</a></footer>
+  </main>
+</div>
+<div id="notice" role="status"></div>
+<dialog>
+  <form method="dialog"><strong>Copy this text</strong><button>Close</button></form>
+  <textarea aria-label="Text to copy" readonly rows="7"></textarea>
+</dialog>
+</body>
+</html>
