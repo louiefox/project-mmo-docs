@@ -45,7 +45,7 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
 | Settings | `player.json`, `hud.json`, `inventory.json` |
 | Gameplay | `items/<id>.json`, `mobs/<id>.json`, `quests/<id>.json` |
 | Visuals | `models/<id>.json`, `prefabs/<id>.json` |
-| Matches and flight | `game_modes/<id>.json`, `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
+| Flight | `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
 | Sound | `audio/<id>.wav` |
 | Code | `scripts/server.luau` and `scripts/<id>.luau` modules. Any module requires the entry script. |
 
@@ -114,6 +114,23 @@ return function(event, player, subject, world)
 end
 ```
 
+### Simulation callbacks
+
+After the event handler, `scripts/server.luau` can return two optional functions in order.
+
+- `step(tick, players)` runs after movement and before combat. Each unblocked player has `id`, `x`, `z`, `hp`, `seated`, `can_respawn` and a `zones` table keyed by occupied zone ID. Returning true blocks refreshes that change scripts, zones, roofs or locations. The global `HZ` gives the steps per second.
+- `on_kill(tick, owner_id, victim_id)` runs immediately on a lethal PvP shot. Returning true stops further PvP hits for that step. The server also queues the usual `player_kill` event.
+
+The step callback can set these fields directly on each player.
+
+| Fields | Effect |
+| --- | --- |
+| `hold_respawn`, `reset`, `yaw` | Suspend automatic respawn, reset health and position at a named location, or specify camera yaw in radians for the reset. |
+| `targets`, `fire_zone` | An array of player IDs eligible for projectile hits. Both players must have a `targets` array. An optional zone ID restricts shot origins. |
+| `color`, `prefix`, `suffix`, `occlude` | Hex color for armbands and nameplate, text before and after the name, and whether to hide obstructed nameplates. |
+| `banner` | Up to four rows of up to three `{text, color}` labels each. Text supports 60 bytes and color is optional. |
+| `notice`, `hud` | Same behavior as the event actions. |
+
 ### Events and subjects
 
 Both `event` and `subject` are strings. An empty subject is `""`. These are all events emitted by engine 1.
@@ -133,10 +150,7 @@ Both `event` and `subject` are strings. An empty subject is `""`. These are all 
 | `attack` | Equipped item ID. Accepted melee swing or projectile launch. A hit is not guaranteed. |
 | `kill` | Mob definition ID, such as `boar`. Sent to the killer. |
 | `mob_spawned` | New mob slot as decimal text, queued after a successful summon. Use `tonumber(subject)` for orders. |
-| `match_join` | Empty. Player receives an arena slot. |
-| `match_start` | Empty. Player starts a round. |
 | `player_kill` | Victim's numeric player ID as decimal text. Sent to the shooter on a lethal PvP shot. |
-| `match_end` | Empty. Remaining participants exit after the finish delay. |
 
 There is no generic disconnect, chat, collision, item pickup, dialogue choice or vehicle callback. Use zones, timers, quests and the available player fields for interactions.
 
@@ -153,11 +167,6 @@ There is no generic disconnect, chat, collision, item pickup, dialogue choice or
 | `state` | Temporary string-to-integer map for this player |
 | `saved` | Per-player, per-world string-to-integer map backed by profile saves |
 | `items` | Item definition ID to total quantity, including equipment. Missing kinds are `nil`. |
-| `team` | Zero-based arena team index, or `nil` without a slot |
-| `in_match` | Boolean. True when assigned to a slot in an active match. |
-| `match_players` | Occupied slot count, including waiting players |
-| `match_capacity` | Arena spawn count, zero without an arena |
-| `score` | Current team score, or `nil` without a slot |
 
 The fourth argument `world` is a shared string-to-integer map. Read `world.arrivals` directly. Missing entries are `nil`, so use `(world.arrivals or 0) + 1`. Luau treats zero as truthy. Compare flags explicitly, for example `player.state.ready == 1`.
 
@@ -172,9 +181,6 @@ Combine different rows in one flat table. Each key can appear once. All actions 
 | `player_key`, `player_value` | Write one integer to `player.state` |
 | `save_key`, `save_value` | Write one integer to `player.saved` and queue a profile save when changed |
 | `timer`, `after` | Schedule the timer ID after 0.05–3,600 seconds. Reusing an ID replaces its deadline. |
-| `team` | Assign a slotted player to a valid zero-based team before a match starts |
-| `start_match` | Boolean `true` requests an immediate start from a slotted player. Minimum player and opposing team requirements still apply. |
-| `points` | Integer 0–255 added to this player's team in a live, unfinished match. Automatic kill points also apply. |
 | `credit` | Custom objective target ID. Advance matching active quests by one up to their goals. Use the target ID even when the quest filename differs. |
 | `spawn_mob`, `spawn_x`, `spawn_z`, optional `follow` | Summon a defined mob at a finite clear point. Set `follow = true` to follow this player. Requires a free slot under the 48-mob cap. |
 | `mob_id`, `mob_order` | Numeric spawn slot and one of `"follow"`, `"passive"`, `"aggressive"`, `"retaliate"`, `"reset"`. Reset restores the default disposition. |
@@ -211,7 +217,7 @@ The engine assigns initial slots from zero in sorted mob ID order, then placemen
 
 State keys and timer IDs follow the manifest ID rules. State values are signed 32-bit integers, from −2,147,483,648 to 2,147,483,647. Existing keys can be overwritten at the cap. There is no delete action. Reuse a bounded set of names. A `tick` that increments a world counter will count players as well as seconds.
 
-**Sandbox.** Exposed globals are `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select` and `modules`. Use plain functions and tables. There is no `require`, `print`, `task`, `game`, file access, HTTP or client code. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. A runtime error disables scripting for the entire loaded world and clears queued events.
+**Sandbox.** Exposed globals are `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select`, `HZ` and `modules`. Use plain functions and tables. There is no `require`, `print`, `task`, `game`, file access, HTTP or client code. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. A runtime error disables scripting for the entire loaded world and clears queued events.
 
 **Scheduling.** The simulation runs at 60 steps per second. The server handles up to eight queued events per step. Ordinary events drop when the queue reaches 64. Per-player ticks are only enqueued once per second when fewer than 32 events are waiting. Blocked or departed players can miss events. Keep handlers short and avoid relying on exact event counts.
 
@@ -252,7 +258,9 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | `objects`, `prefabs`, `decorations` | Colliding placements, optional inline prefab definitions and visual-only placements |
 | `talk_range`, `npcs` | Interaction distance 0.1–10, default 3. Up to 32 NPCs. |
 | `portals` | Up to 8 fixed destination gates |
-| `mobs`, `vehicles`, `arena` | Mob spawn dictionary, vehicle placement array and one optional match layout |
+| `mobs`, `vehicles` | Mob spawn dictionary and vehicle placement array |
+| `roofs` | Zone IDs mapped to roof heights from 0.1 to 100. Roofs affect shots, cameras, landing and portal placement. |
+| `locations` | Up to 64 named `[x,z]` points clear of walls and objects for scripted resets |
 
 The host adds models, decoded sounds, movement and HUD settings. Keep these in their dedicated files. A zone has no automatic visual marker, so place a landmark where players should enter.
 
@@ -321,7 +329,7 @@ List `player.json` to override any of these defaults. Times are in seconds.
 | `regen_per_second` | 5, integer 0–60 |
 | `respawn_seconds` | 1.5, range 0–300 |
 
-In `hud.json` use any of `progress`, `quests`, `arena`, `flight`, `interaction`, `pack` and `custom`. Each widget can set `offset` as two signed 16-bit pixel offsets, `label` up to 60 bytes, `color` and `hidden`. Defaults are zero offset, built-in text and color, and visible when relevant. The custom widget displays the label followed by the script's `hud` text. It disappears when that text is empty.
+In `hud.json` use any of `progress`, `quests`, `banner`, `flight`, `interaction`, `pack` and `custom`. Each widget can set `offset` as two signed 16-bit pixel offsets, `label` up to 60 bytes, `color` and `hidden`. Defaults are zero offset, built-in text and color, and visible when relevant. The custom widget displays the label followed by the script's `hud` text. It disappears when that text is empty.
 
 ```json
 {
@@ -552,56 +560,6 @@ Optional top-level `health` is an integer 1–255. Omitting it uses the rig's br
 }
 ```
 
-### Arenas and scoring
-
-Add an `arena` object to the map. Players enter on foot by crossing its bounds. Each of the 2–16 clear spawn points defines one slot, separate from the map's player spawns. Keep the roof at 4–30, the rectangle strictly inside the field, spawns at least 0.5 units inside the rectangle and a clear exit more than one unit outside it. Allow space for walls and their padding.
-
-```json
-{
-  "arena": {
-    "bounds":[-10,-10,10,10],
-    "roof":6,
-    "exit":[0,13],
-    "spawns":[[-6,0],[6,0]],
-    "mode":"duel"
-  }
-}
-```
-
-List `game_modes/duel.json`. Mode settings override the layout goal. Without `mode`, specify `goal` on the arena and use four spawns to match the default assignment.
-
-```json
-{
-  "teams":[{"name":"Blue","color":"5ac6ff"},{"name":"Orange","color":"ff9360"}],
-  "assignment":[0,1],
-  "min_players":2,
-  "countdown_seconds":10,
-  "start_protection":2,
-  "respawn_protection":1,
-  "finish_seconds":5,
-  "reset_on_leave":true,
-  "kill_points":1,
-  "goal":10,
-  "scripted_start":false
-}
-```
-
-The example uses the defaults except for `assignment`, which defaults to `[0,1,0,1]`. Define 2 through slot count teams. Each needs a 1–16 byte name and a color. Assign a zero-based team index to every slot. The first `min_players` slots must include at least two teams. Choose a minimum from 2 through slot count that fits the world capacity.
-
-Protection times are 0–60 seconds. Countdown and finish delays are whole seconds 0–65,535. The goal is 1–100 and automatic kill points are 0–255. The finish delay runs before the exit and `match_end`. If `reset_on_leave` is true, a departure during play resets the round.
-
-With `scripted_start` true, request the start explicitly. To score kills exclusively in Luau, set `kill_points` to zero before using this handler. Otherwise scoring happens twice.
-
-```luau
-return function(event, player, subject, world)
-    if event == "match_join" and player.match_players >= 2 then
-        return {start_match = true}
-    elseif event == "player_kill" then
-        return {points = 1}
-    end
-end
-```
-
 ### Vehicles and flight
 
 Engine 1 supports rotorcraft. Define a settings object in `vehicle_bases/helicopter.json`. A variant such as `vehicles/scout.json` gives it a display name and optional shallow overrides. The merged settings must contain every field, including a listed model. List the base, variant and model in `world.json`.
@@ -614,7 +572,7 @@ Engine 1 supports rotorcraft. Define a settings object in `vehicle_bases/helicop
 }
 ```
 
-Place up to eight with a map field like `"vehicles":[{"id":"scout_1","kind":"scout","x":12,"z":8,"yaw":0}]`. Each placement needs a unique nonempty stable ID for parked state. Keep the center inside the field minus `boundary_margin`, with landing clearance from obstacles, other craft and the arena.
+Place up to eight with a map field like `"vehicles":[{"id":"scout_1","kind":"scout","x":12,"z":8,"yaw":0}]`. Each placement needs a unique nonempty stable ID for parked state. Keep the center inside the field minus `boundary_margin`, with landing clearance from obstacles, other craft and roofs.
 
 **Base settings** for the variant above follow. Its `model` comes from the variant.
 
@@ -678,7 +636,7 @@ Place up to eight with a map field like `"vehicles":[{"id":"scout_1","kind":"sco
 
 ### Updates and saves
 
-The host can refresh an active world from a new default-branch commit. Preserve item IDs, quest IDs, vehicle IDs and saved keys across updates. Keep room for everyone currently connected. Restored inventories must still fit. Moving obstacles onto players, replacing occupied vehicles or changing an active arena can prevent a refresh.
+The host can refresh an active world from a new default-branch commit. Preserve item IDs, quest IDs, vehicle IDs and saved keys across updates. Keep room for everyone currently connected. Restored inventories must still fit. Moving obstacles onto players, replacing occupied vehicles or changing scripts or locations while a step callback blocks updates can prevent a refresh.
 
 The host preserves player progress and shared world values across compatible updates. The Luau runtime, temporary state, timers and custom HUD are recreated. Avoid depending on `join` alone to rebuild transient state after a live update. When a refresh fails, the previous revision stays active.
 
@@ -692,7 +650,7 @@ In the game, open **World diagnostic** or **Game menu → Last world report** wh
 | Download or parse | Root folder, filename case, missing files, byte limits, JSON syntax and unknown fields |
 | Validate world.json | Engine version, IDs, supported paths, duplicates, map excluded from `files` and entry script present if using modules |
 | Validate package | Missing model or other referenced ID, inaccessible spawn, invalid dimensions, incorrect inventory layout or missing Luau return function |
-| Apply update | Capacity, active inventories, occupied vehicles, match layout and new collisions |
+| Apply update | Capacity, active inventories, occupied vehicles, script state and new collisions |
 | Script disabled during an event | Fix the reported handler or module error and publish a corrected revision. A nil lookup, wrong return type or exceeded budget can disable all scripts. |
 | Action has no effect | Check exact action fields, data types, IDs, current player state, inventory space, placement and caps. Missing actions do not usually produce an error report. |
 | No XP or sell income | Community world reward restrictions apply even when the JSON contains a positive value. |
