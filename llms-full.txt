@@ -88,6 +88,7 @@ In `scripts/server/`, register listeners with `hook.Add(event, id, callback)`. A
 | Player events | `player, subject` | After ECS systems. See [Events and subjects](#events-and-subjects). |
 | `Input` | `player, key, entity` | After player events, for validated presses of bound keys. Global keys pass nil for the entity. |
 | `MenuAction` | `player, action` | A client requests an action by ID. Check the ID, inventory and all gameplay conditions in the server listener. |
+| `TriggerEnter`, `TriggerStay`, `TriggerLeave` | `triggerId, other` | After ECS systems and queued player actions. See [Trigger volumes](#trigger-volumes). |
 
 Listeners run in registration order. Reusing an ID replaces that listener in place. Use `hook.Remove(event, id)` to unsubscribe. Removals take effect immediately and new callbacks start on the next dispatch. A non-nil return, including false, stops the remaining listeners for that event. `hook.Run("Harvested", player)` dispatches a custom event and returns the first non-nil result. Only the engine can dispatch built-in events.
 
@@ -126,7 +127,52 @@ Each script entity has a stable `id`. Use `ecs.find(id)`, `ecs.spawn(id)` and `e
 
 `entity:add` and `entity:set` create or replace a component. `entity:get` reads a copy. Write changes back with `set`. Components persist with world storage and are visible to clients. Each world supports 64 script entities and 24 systems. Each entity has up to 12 components totaling 2 KiB. Each component has up to 12 named fields containing booleans, numbers up to 10¹² in magnitude or strings up to 128 bytes. Entity IDs, component names and field names follow the manifest ID rules.
 
-`Position` uses map coordinates `x`, `z` and optional `yaw` in radians. `Model.id` selects the visual. `Bounds` defines a nonblocking targeting box with `width`, `depth` and `height` from 0.01 to 16. Other components belong to the script.
+`Position` uses map coordinates `x`, `z`, optional elevation `y` and optional `yaw` in radians. Both optional values default to zero. `Model.id` selects the visual. `Bounds` defines a nonblocking box extending up from the entity's position, with `width`, `depth` and `height` from 0.01 to 16. It supports targeting and detection by triggers.
+
+### Trigger volumes
+
+Triggers are nonblocking 3D boxes. To spawn a goal from a server script, give an entity `Position` and `Trigger`. This example assumes the map has a rigid body with the prefab ID `football`.
+
+```luau
+hook.Add("Start", "Goals.spawn", function()
+    local goal = ecs.find("blue_goal") or ecs.spawn("blue_goal")
+    goal:set("Position", {x = 0, y = 1, z = -20})
+    goal:set("Trigger", {width = 6, height = 2, depth = 1, prefab = "football"})
+end)
+
+hook.Add("TriggerEnter", "Goals.score", function(triggerId, other)
+    if triggerId == "blue_goal" and other.prefab == "football" then
+        ecs.save("red_score", (ecs.read("red_score") or 0) + 1)
+        other:reset()
+    end
+end)
+```
+
+Use `ecs.find(triggerId)` to get a spawned trigger. Set its `Position` to move or rotate it, replace `Trigger` to resize it, remove either component to disable it, or despawn the entity. A trigger needs no model or bounds and ignores its own bounds.
+
+For a fixed goal, omit the spawn hook and define the same ID in the map's `triggers` dictionary. Map and entity triggers must have distinct IDs.
+
+```json
+{
+  "triggers": {
+    "blue_goal": {"position":[0,1,-20], "size":[6,2,1], "prefab":"football"}
+  }
+}
+```
+
+Both forms use the box center, full dimensions in XYZ order (0.01–300 each), and optional `yaw` in radians. Keep X and Z inside the field and Y within ±1000. Set `kind` to filter by one of the types below. A `prefab` filter selects only matching rigid bodies. Omit both filters to detect all supported types.
+
+`other` is a snapshot with `kind`, `id`, `x`, `y` and `z`. Player methods are available in player callbacks only.
+
+| `other.kind` | Identity and behavior |
+| --- | --- |
+| `rigid_body` | One-based placement number among rigid bodies and `other.prefab`. During the callback, `other:reset()` restores the initial pose and clears velocity and spin. |
+| `player` | Player ID for a living player on foot. A seated player is represented by the vehicle. |
+| `vehicle` | Vehicle ID, including parked vehicles |
+| `mob` | Living mob's slot number and `other.definition` |
+| `entity` | Script entity ID. Requires `Position` and `Bounds`. Look it up with `ecs.find(other.id)`. |
+
+`TriggerEnter` fires on first overlap, including spawning inside. `TriggerStay` fires each subsequent tick inside. `TriggerLeave` fires when overlap ends or either side disappears. A rigid body crossing the entire box between ticks can produce enter and leave together. The server collects overlaps before dispatching hooks, so callback changes affect detection on the next tick.
 
 ### Player input
 
@@ -332,6 +378,7 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | `field_limit` | 8–150. The square extends from minus this value to plus this value on each axis. |
 | `player_spawns` | 1–64 clear `[x,z]` pairs inside the field. Keep clear of walls, objects and parked vehicles. Space points at least one unit apart. |
 | `zones` | Up to 32 IDs mapped to `[minX,minZ,maxX,maxZ]` inside the field. Each minimum must be strictly below its maximum. Zones can overlap. |
+| `triggers` | Up to 32 named [trigger volumes](#trigger-volumes). Script-spawned triggers use the separate script entity limit. |
 | `generator` | `"flat"` or `"meadow"`. Specify explicitly for predictable terrain. |
 | `ground_color`, `sky_color`, `horizon_color` | RGB hex strings. Ground color controls the flat surface. |
 | `meadow_seed` | Required integer for meadow generation. Reuse it for stable scenery. |
