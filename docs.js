@@ -18,7 +18,7 @@ async function copy(value, message) {
 
 const promptButton = find('#prompt');
 const local = location.protocol === 'file:';
-const reference = local ? 'the attached llms-full.txt' : find('#full').href;
+const reference = local ? 'the attached llms-full.txt' : 'https://brickwall.dev/mmo/docs/llms-full.txt';
 promptButton.hidden = false;
 promptButton.onclick = () => copy(
   `Read ${reference} in full. Use it as the Project MMO engine 1 reference. Build my world in a standalone world repository with world.json at the root. Use only the documented package formats and Luau API. Flag any unsupported features and explain how to enter the world. Leave publishing to me unless I explicitly ask you to publish.\n\nMy world idea\n`,

@@ -1,0 +1,9 @@
+name = "brickwall-mmo-docs"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "https://brickwall.dev/mmo/docs", zone_name = "brickwall.dev" },
+  { pattern = "https://brickwall.dev/mmo/docs/*", zone_name = "brickwall.dev" }
+]

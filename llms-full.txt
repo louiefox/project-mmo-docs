@@ -14,7 +14,7 @@ A world is a standalone repository. You can author it with a text editor alone. 
 4. Add `scripts/server.luau` for custom behavior. The server sends events to one function. Return a table to request changes.
 5. When the owner is ready to publish, put the files on the default branch of a public GitHub repository. See [Publish and enter](#publish-and-enter).
 
-**Working with an agent?** On the [docs site](https://louiefox.github.io/project-mmo-docs/), use **Copy agent prompt** and add the setting, what players do, and what counts as success. The complete [plain-text guide](https://louiefox.github.io/project-mmo-docs/llms-full.txt) also works as a single attachment.
+**Working with an agent?** On the [docs site](https://brickwall.dev/mmo/docs/), use **Copy agent prompt** and add the setting, what players do, and what counts as success. The complete [plain-text guide](https://brickwall.dev/mmo/docs/llms-full.txt) also works as a single attachment.
 
 ### Manifest and paths
 
