@@ -11,7 +11,7 @@ A world is a standalone repository. You can author it with a text editor alone. 
 1. Choose the first thing players see and do. Pick a short map ID such as `harbor`.
 2. Put `world.json` at the repository root. Its `entry_map` selects one file at `maps/<id>.json`. These two files are enough for a walkable world.
 3. Place spawns, landmarks and interaction zones on the X/Z plane. Add definitions for the features you use. List each additional runtime file once in `files`.
-4. Add `scripts/server.luau` for custom behavior. The server sends events to one function. Return a table to request changes.
+4. Register systems and key listeners in `scripts/server/`. Draw local UI in `scripts/client/`. Put common values in `scripts/shared/`. All three folders are optional.
 5. When the owner is ready to publish, put the files on the default branch of a public GitHub repository. See [Publish and enter](#publish-and-enter).
 
 **Working with an agent?** On the [docs site](https://brickwall.dev/mmo/docs/), use **Copy agent prompt** and add the setting, what players do, and what counts as success. The complete [plain-text guide](https://brickwall.dev/mmo/docs/llms-full.txt) also works as a single attachment.
@@ -26,7 +26,7 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
   "engine_version": 1,
   "entry_map": "harbor",
   "max_players": 12,
-  "files": ["hud.json", "scripts/server.luau"]
+  "files": ["hud.json", "scripts/server/lamps.luau"]
 }
 ```
 
@@ -47,7 +47,7 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
 | Visuals | `models/<id>.json`, `prefabs/<id>.json` |
 | Ground vehicles and flight | `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
 | Sound | `audio/<id>.wav` |
-| Code | `scripts/server.luau` and `scripts/<id>.luau` modules. Any module requires the entry script. |
+| Scripts | `scripts/server/<id>.luau`, `scripts/client/<id>.luau`, `scripts/shared/<id>.luau` |
 
 Use UTF-8 JSON with double quotes, no comments, no trailing commas and only documented fields. Most records reject unknown keys. Numbers in package JSON must have absolute value at most 1,000,000, with tighter limits below. Colors are six RGB hex digits without `#`. Text lengths are measured in UTF-8 bytes.
 
@@ -69,161 +69,192 @@ The host resolves the default branch to a commit and downloads all assets from t
 
 ## Luau scripting API
 
-### Handler and modules
+### Script loading
 
-`scripts/server.luau` must return a function with the signature `function(event, player, subject, world)`. Each call concerns one player. Return nothing or `nil` to do nothing, or return **one table** of actions. Inputs are snapshots. Assigning to `player.hp` or `world.count` changes only your local copy.
+List each file in `world.json`. The runtime runs shared files first, then the files for its side, in case-sensitive filename order within each folder. Each file has private locals. All files on one side use the same hook registry. `Start` runs after registration. A world can have just client scripts, just server scripts or both.
 
-This example uses the `pier` zone from [Map and zones](#map-and-zones). Entering shows a personal visit counter and schedules a hint. Leaving clears the counter. The timer checks whether the player is still there.
+Shared files run independently on the server and each client using the client language subset. For example, set `shared.REACH = 3` at the top level of `scripts/shared/constants.luau`, use `input.bind("E", shared.REACH)` in a server file and compare `view.target.distance` with `shared.REACH` in a client listener. Changes to the table stay local to each runtime.
+
+### Server hooks
+
+In `scripts/server/`, register listeners with `hook.Add(event, id, callback)`. A hook-only script needs no return value.
+
+| Event | Callback arguments | Timing |
+| --- | --- | --- |
+| `Start` | None | Once after saved entities load, before the first update |
+| `Step` | `tick, players, world` | After movement and before combat. See [Simulation hooks](#simulation-hooks). |
+| `LethalHit` | `tick, ownerId, victimId` | Immediately after a lethal player projectile hit |
+| `Update` | `dt` | After combat and before ECS systems, with elapsed simulation seconds |
+| Player events | `player, subject` | After ECS systems. See [Events and subjects](#events-and-subjects). |
+| `Input` | `player, key, entity` | After player events, for validated presses of bound keys. Global keys pass nil for the entity. |
+
+Listeners run in registration order. Reusing an ID replaces that listener in place. Use `hook.Remove(event, id)` to unsubscribe. Removals take effect immediately and new callbacks start on the next dispatch. A non-nil return, including false, stops the remaining listeners for that event. `hook.Run("Harvested", player)` dispatches a custom event and returns the first non-nil result. Only the engine can dispatch built-in events.
+
+Event names and listener IDs are case-sensitive strings of 1–64 bytes. The server supports 128 listeners, eight arguments per custom event and eight levels of nested dispatch. Player methods are available for the duration of the callback, including nested custom events.
+
+### Entities and systems
+
+Systems run in registration order. This example assumes the manifest lists the `lamp` and `lit` models.
 
 ```luau
-return function(event, player, subject, world)
-    if event == "zone_enter" and subject == "pier" then
-        local visits = (player.saved.visits or 0) + 1
-        return {
-            hud = "Pier visits " .. visits,
-            save_key = "visits", save_value = visits,
-            player_key = "at_pier", player_value = 1,
-            timer = "hint", after = 3
-        }
-    elseif event == "zone_leave" and subject == "pier" then
-        return {hud = "", player_key = "at_pier", player_value = 0}
-    elseif event == "timer" and subject == "hint" and player.state.at_pier == 1 then
-        return {notice = "Follow the lights to shore."}
+hook.Add("Start", "Lamp.spawn", function()
+    if ecs.find("porch") then return end
+    local lamp = ecs.spawn("porch")
+    lamp:add("Position", {x = 0, z = -2})
+    lamp:add("Bounds", {width = 1, depth = 1, height = 2})
+    lamp:add("Model", {id = "lamp"})
+    lamp:add("Lamp")
+end)
+
+input.bind("E", 3)
+hook.Add("Input", "Lamp.light", function(player, key, lamp)
+    if key ~= "E" or not lamp:has("Lamp") then return end
+    lamp:set("Model", {id = "lit"})
+    lamp:set("Burning", {untilTime = ecs.now() + 60})
+end)
+
+ecs.system({"Lamp", "Burning"}, function(lamp, dt)
+    if ecs.now() >= lamp:get("Burning").untilTime then
+        lamp:remove("Burning")
+        lamp:set("Model", {id = "lamp"})
     end
-end
+end, 0.25)
 ```
 
-**Modules** also return a function. List both files in the manifest. The host evaluates module files first, then exposes their functions by filename in `modules`. Access other modules inside a returned function because `modules` is installed after module initialization. Use `modules["high-tide"]` for hyphenated IDs.
+Each script entity has a stable `id`. Use `ecs.find(id)`, `ecs.spawn(id)` and `entity:despawn()` inside callbacks. `ecs.query({"A","B"})` lists entities with both components in ID order. A system takes the same filter, a function receiving each match and elapsed simulation seconds, and an optional interval in seconds. It runs on the first step and defaults to every step. `ecs.now()` returns Unix seconds for catching up after idle time. During startup, `ecs.previousProp(id)` exposes a previous prop's model and optional deadline for migration.
 
-For example, `scripts/tides.luau` can return a function that counts shared visits.
+`entity:add` and `entity:set` create or replace a component. `entity:get` reads a copy. Write changes back with `set`. Components persist with world storage and are visible to clients. Each world supports 64 script entities and 24 systems. Each entity has up to 12 components totaling 2 KiB. Each component has up to 12 named fields containing booleans, numbers up to 10¹² in magnitude or strings up to 128 bytes. Entity IDs, component names and field names follow the manifest ID rules.
+
+`Position` uses map coordinates `x`, `z` and optional `yaw` in radians. `Model.id` selects the visual. `Bounds` defines a nonblocking targeting box with `width`, `depth` and `height` from 0.01 to 16. Other components belong to the script.
+
+### Player input
+
+`input.bind(key, reach)` registers an on-foot key press during script loading. Bind each key once, then share it across any number of `Input` listeners. A positive reach up to 8 sends the entity under the center of the camera to the callback. Omitting reach makes it global. The server checks the player, distance, facing, obstructions and target revision. Supported keys are `1234567890BCEFGHIJKLNOPRTUXYZ`. The host accepts up to five presses per second per player.
+
+In player and input hooks, `player` includes `id`, `name`, `hp`, `x`, `z`, `level`, `seated`, `tick` and `seconds`. Use `player:count(item)`, `player:read(key)`, `player:save(key, integer)` and `player:notice(message)`. Saved values appear in `view.saved` on this player’s client. `player:exchange({wood = 2}, {torch = 1})` takes unequipped ingredients and stores all outputs together. It returns false and reports a failed exchange. Use an empty table for either side.
+
+### Client hooks
+
+In `scripts/client/`, register callbacks with `hook.Add(event, id, callback)`. Top-level code runs once when play starts. Listeners share the locals they capture. Switching worlds, reconnecting or refreshing the world resets the scripts.
+
+| Event | Callback arguments | Timing |
+| --- | --- | --- |
+| `Start` | None | Once after registration, before the first update |
+| `Update` | `dt` | Each active frame, with elapsed seconds |
+| `Input` | `key, pressed` | Gameplay key press or release, ignoring repeats |
+| `Draw` | None | Each HUD redraw. Registering a drawing listener requests a redraw each active frame. |
+
+Drawing and updates continue while driving and while receiving per-player data during respawn. Gameplay key listeners run on foot. Opening a menu, entering chat or losing focus releases held keys. Input listeners can observe letters, digits, arrows, Shift and Space. Server input bindings still process gameplay independently.
+
+The following listeners share a timer. The reticle keeps drawing even when the prompt listener returns early.
 
 ```luau
-return function(world)
-    local n = (world.arrivals or 0) + 1
-    return {key = "arrivals", value = n, notice = "Arrival " .. n}
+local pulse = 0
+
+hook.Add("Input", "Lamp.press", function(key, pressed)
+    if key == "E" and pressed then pulse = 1 end
+end)
+
+hook.Add("Update", "Lamp.fade", function(dt)
+    pulse = math.max(0, pulse - dt * 5)
+end)
+
+hook.Add("Draw", "Lamp.prompt", function()
+    local lamp = view.target
+    if not lamp or not lamp.Lamp or lamp.distance > 3 then return end
+    local x = view.width / 2 - 90
+    local y = view.height / 2 + 30
+    draw.rect(x, y, 180, 36, "152521ed")
+    draw.text(x + 12, y + 24, "[E] Light the lamp", 15, "ffd675")
+end)
+
+local function reticle()
+    draw.circle(view.width / 2, view.height / 2, 2 + pulse * 2, "ffd675")
 end
+hook.Add("Draw", "Lamp.reticle", reticle)
 ```
 
-Call it from the main handler. Only the table returned by the main handler reaches the engine.
+Event names and IDs are case-sensitive string literals of 1–64 bytes. Listeners run in registration order. Reusing an ID within an event replaces its callback. `hook.Remove("Draw", "Lamp.prompt")` removes that listener. New listeners start on the next dispatch. A bare `return` or `return nil` ends only that callback. Any other return value, including false, stops the remaining listeners for that event.
+
+Use `hook.Run("LampChanged", value)` to dispatch a custom event with up to eight arguments. Only the engine can dispatch the four built-in events. Dispatch supports eight levels of nesting and 1,024 statements across a chain of listeners.
+
+### Local drawing
+
+The client accepts a bounded Luau subset with inline and named local callbacks, local declarations and assignment, field access, arithmetic, concatenation, comparisons, boolean operators, conditionals, returns and `math.min/max/clamp/floor/ceil/abs`. Use short unescaped strings. Loops, arbitrary function calls and engine access are unavailable. Client and shared files together have a source limit of 16 KiB and 4,096 tokens.
+
+`view.target` contains the focused entity's components, `id` and horizontal `distance`, or nil. The local player also has `view.data`, `view.items`, `view.saved`, `view.now`, `view.width` and `view.height`. Drawing uses pixel coordinates from the top left and RGB or RGBA hex colors. Up to 64 calls can draw per frame with `draw.text(x,y,text,size,color)`, `draw.rect(x,y,width,height,color)`, `draw.line(x1,y1,x2,y2,color)` and `draw.circle(x,y,radius,color)`.
+
+### Simulation hooks
+
+`Step` receives the simulation tick, an array of players and a snapshot of the world's saved integers. Each player has `id`, `x`, `z`, `hp`, `seated`, `can_respawn` and a `zones` table keyed by zone ID. These snapshots support the output fields below. Use player events for inventory and ECS operations. Returning true from `Step` prevents incompatible live updates while a match is active. Returning true from `LethalHit` clears all projectile targets immediately.
 
 ```luau
-return function(event, player, subject, world)
-    if event == "zone_enter" and subject == "pier" then
-        return modules.tides(world)
+hook.Add("Step", "Camp.visitors", function(tick, players, world)
+    for _, player in ipairs(players) do
+        if player.zones.camp then
+            player.view = {hunts = world.hunted or 0}
+        end
     end
-end
+end)
 ```
 
-### Simulation callbacks
-
-After the event handler, `scripts/server.luau` can return two optional functions in order.
-
-- `step(tick, players)` runs after movement and before combat. Each unblocked player has `id`, `x`, `z`, `hp`, `seated`, `can_respawn` and a `zones` table keyed by occupied zone ID. Returning true blocks refreshes that change scripts, zones, roofs or locations. The global `HZ` gives the steps per second.
-- `on_kill(tick, owner_id, victim_id)` runs immediately on a lethal PvP shot. Returning true stops further PvP hits for that step. The server also queues the usual `player_kill` event.
-
-The step callback can set these fields directly on each player.
-
-| Fields | Effect |
+| Player field | Effect |
 | --- | --- |
 | `hold_respawn`, `reset`, `yaw` | Suspend automatic respawn, reset health and position at a named location, or specify camera yaw in radians for the reset. |
 | `targets`, `fire_zone` | An array of player IDs eligible for projectile hits. Both players must have a `targets` array. An optional zone ID restricts shot origins. |
 | `color`, `prefix`, `suffix`, `occlude` | Hex color for armbands and nameplate, text before and after the name, and whether to hide obstructed nameplates. |
-| `banner` | Up to four rows of up to three `{text, color}` labels each. Text supports 60 bytes and color is optional. |
-| `notice`, `hud` | Same behavior as the event actions. |
+| `view` | A flat table sent to this player as `view.data` for the current step. Uses the same limits as component fields. |
+| `notice` | Show a message up to 140 bytes. |
 
 ### Events and subjects
 
-Both `event` and `subject` are strings. An empty subject is `""`. These are all events emitted by engine 1.
+The subject is a string. An empty subject is `""`.
 
 | Event | Subject and trigger |
 | --- | --- |
-| `join` | Empty. Player joins or their profile is restored. Make setup safe to repeat. |
-| `tick` | Empty. Normally once per second **per player**. Use `player.seconds` for elapsed time. |
-| `death` | Empty. Player HP reaches zero. |
-| `respawn` | Empty. Player returns to life. |
-| `zone_enter` | Zone ID. Living player enters inclusive bounds, including spawning inside. |
-| `zone_leave` | Zone ID. Player exits or dies while inside. |
-| `timer` | Timer ID. A one-shot timer for this player expires. |
-| `talk` | NPC ID. Accepted in-range interaction, limited to once per second per player. |
-| `action` | Map action ID. The server checks the current prop and distance again before calling the handler. Living players on foot with inventory closed can request up to five actions per second. |
-| `quest_accept` | Quest ID. A quest becomes active. |
-| `quest` | Quest ID. Successful hand-in at its giver. |
-| `attack` | Equipped item ID. Accepted melee swing or projectile launch. A hit is not guaranteed. |
-| `kill` | Mob definition ID, such as `boar`. Sent to the killer. |
-| `mob_spawned` | New mob slot as decimal text, queued after a successful summon. Use `tonumber(subject)` for orders. |
-| `player_kill` | Victim's numeric player ID as decimal text. Sent to the shooter on a lethal PvP shot. |
+| `Join` | Empty. Player joins or their profile is restored. Make setup safe to repeat. |
+| `Tick` | Empty. Normally once per second **per player**. Use `player.seconds` for elapsed time. |
+| `Death` | Empty. Player HP reaches zero. |
+| `Respawn` | Empty. Player returns to life. |
+| `ZoneEnter` | Zone ID. Living player enters inclusive bounds, including spawning inside. |
+| `ZoneLeave` | Zone ID. Player exits or dies while inside. |
+| `Timer` | Timer ID. A one-shot timer for this player expires. |
+| `Talk` | NPC ID. Accepted in-range interaction, limited to once per second per player. |
+| `QuestAccept` | Quest ID. A quest becomes active. |
+| `Quest` | Quest ID. Successful hand-in at its giver. |
+| `Attack` | Equipped item ID. Accepted melee swing or projectile launch. A hit is not guaranteed. |
+| `Kill` | Mob definition ID, such as `boar`. Sent to the killer. |
+| `PlayerKill` | Victim's numeric player ID as decimal text. Sent to the shooter on a lethal PvP shot. |
 
 There is no generic disconnect, chat, collision, item pickup, dialogue choice or vehicle callback. Use zones, timers, quests and the available player fields for interactions.
 
 ### Player and world
 
-| Player field | Value at dispatch |
+Use these methods inside player events and `Input` listeners. ECS methods are also available in `Start`, `Update` and systems.
+
+| Method | Effect |
 | --- | --- |
-| `id` | Numeric session player ID. It can change on reconnect. |
-| `name` | Display name string |
-| `level` | Integer 1 plus total XP divided by 100, rounded down |
-| `x`, `z` | Horizontal position in world units |
-| `hp` | Current integer health. Zero means dead. |
-| `seconds` | Whole seconds on this world's simulation clock, shared across players |
-| `now` | Unix time in whole seconds, including time the world spent empty |
-| `target` | Prop ID on a targeted action, otherwise an empty string. A targeted action also supplies `model`, `target_x` and `target_z`. |
-| `state` | Temporary string-to-integer map for this player |
-| `saved` | Per-player, per-world string-to-integer map backed by profile saves |
-| `items` | Item definition ID to total quantity, including equipment. Missing kinds are `nil`. |
+| `ecs.read(key)`, `ecs.save(key, integer)` | Read or write a world-wide saved integer. An unset key returns nil. |
+| `player:heal(amount)`, `player:damage(amount)` | Change a living player's health by 1–255. Damage applies on foot. |
+| `player:timer(id, seconds)` | Schedule or replace a one-shot `Timer` event in 0.05–3,600 seconds. |
+| `player:credit(id)` | Credit a matching custom quest objective. |
+| `player:teleport(x, z)` | Move a living player on foot to a clear location. Returns true on success. |
+| `player:summon(kind, x, z, follow)` | Spawn a mob at a clear location. Returns its numeric slot or nil. A true final argument makes the mob follow this player. |
+| `player:order(slot, order)` | Change an existing mob's behavior to `follow`, `passive`, `aggressive`, `retaliate` or `reset`. |
 
-The fourth argument `world` is a shared string-to-integer map. Read `world.arrivals` directly. Missing entries are `nil`, so use `(world.arrivals or 0) + 1`. Luau treats zero as truthy. Compare flags explicitly, for example `player.state.ready == 1`.
-
-### Returned actions
-
-Combine fields in one table. The engine validates and applies `take`, `produce` and `prop` together before the other fields. If this group fails, the player sees a notice and the engine skips the entire result. Other fields apply independently and may be ignored when invalid. Player profiles and shared world state save separately.
-
-| Fields | Effect and requirements |
-| --- | --- |
-| `take`, `produce` | Item IDs mapped to positive integer counts, up to 32 units on each side. The engine takes unequipped items first, then fits all outputs into the remaining space. |
-| `prop` | Create, replace, schedule or remove a shared placement. See [Interactive props](#interactive-props). |
-| `notice` | Temporary message for this player, up to 140 bytes |
-| `hud` | Set custom HUD text, up to 100 bytes. Use `""` to clear it. |
-| `player_key`, `player_value` | Write one integer to `player.state` |
-| `save_key`, `save_value` | Write one integer to `player.saved` and queue a profile save when changed |
-| `timer`, `after` | Schedule the timer ID after 0.05–3,600 seconds. Reusing an ID replaces its deadline. |
-| `credit` | Custom objective target ID. Advance matching active quests by one up to their goals. Use the target ID even when the quest filename differs. |
-| `spawn_mob`, `spawn_x`, `spawn_z`, optional `follow` | Summon a defined mob at a finite clear point. Set `follow = true` to follow this player. Requires a free slot under the 48-mob cap. |
-| `mob_id`, `mob_order` | Numeric spawn slot and one of `"follow"`, `"passive"`, `"aggressive"`, `"retaliate"`, `"reset"`. Reset restores the default disposition. |
-| `give` | Item ID. Stow one copy if defined and space is available. A simultaneous saved flag can succeed even if the item doesn't fit. |
-| `heal` | Integer 0–255. Heals a living player up to max HP. |
-| `damage` | Integer 1–255. Damages a living player on foot before healing and triggers normal death and respawn rules. |
-| `x`, `z` | Move a living player outside a vehicle to a finite, unobstructed in-bounds position. Provide both coordinates. |
-| `key`, `value` | Write one integer to shared `world` state |
-
-For example, to summon and later command a companion, define `fox` in `mobs/fox.json` and `keeper` as an NPC. Choose a clear point for the summon. Slot zero is valid.
-
-```luau
-return function(event, player, subject, world)
-    if event == "talk" and subject == "keeper" then
-        if player.state.fox_slot ~= nil then
-            return {mob_id = player.state.fox_slot, mob_order = "follow"}
-        end
-        return {spawn_mob = "fox", spawn_x = 4, spawn_z = 2, follow = true}
-    elseif event == "mob_spawned" then
-        return {player_key = "fox_slot", player_value = tonumber(subject)}
-    end
-end
-```
-
-The engine assigns initial slots from zero in sorted mob ID order, then placement order. Summons append slots and consume the same budget. Slots can change when the world reloads. A `mob_spawned` event identifies the slot only, so avoid issuing multiple outstanding summons if you need to distinguish their kinds.
+The engine assigns initial slots from zero in sorted mob ID order, then placement order. Summons append slots and become available after the simulation system completes. Slots can change on reload.
 
 ### State and runtime limits
 
 | Scope | Limits and lifetime |
 | --- | --- |
-| `player.state` | 32 keys per player. Temporary, including across ordinary death and respawn. Cleared on departure or script runtime replacement. |
-| `player.saved` | 32 keys per player in this world. Guests have session-only progress. Durable profile saves require a signed-in player and available storage. |
-| `world` | 128 keys shared by everyone in this world. Persisted when the host has world storage. |
+| `player:save` | 32 keys per player in this world. Guests have session-only progress. Durable profile saves require a signed-in player and available storage. |
+| `ecs.save` | 128 keys shared by everyone in this world. Persisted when the host has world storage. |
 | Timers | 8 pending IDs per player. Removed when fired. Session-local. No cancel action. |
 
-State keys and timer IDs follow the manifest ID rules. State values are signed 32-bit integers, from −2,147,483,648 to 2,147,483,647. Existing keys can be overwritten at the cap. There is no delete action. Reuse a bounded set of names. A `tick` that increments a world counter will count players as well as seconds.
+State keys and timer IDs follow the manifest ID rules. State values are signed 32-bit integers, from −2,147,483,648 to 2,147,483,647. Existing keys can be overwritten at the cap. There is no delete action. Reuse a bounded set of names. A `Tick` that increments a world counter will count players as well as seconds.
 
-**Sandbox.** Exposed globals are `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select`, `HZ` and `modules`. Use plain functions and tables. There is no `require`, `print`, `task`, `game`, file access, HTTP or client code. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. A runtime error disables scripting for the entire loaded world and clears queued events.
+**Sandbox.** Server globals are `shared`, `hook`, `ecs`, `input`, `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select` and `HZ`. There is no `require`, `print`, `task`, `game`, file access or HTTP. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. A runtime error disables scripting for the entire loaded world and clears queued events.
 
 **Scheduling.** The simulation runs at 60 steps per second. The server handles up to eight queued events per step. Ordinary events drop when the queue reaches 64. Per-player ticks are only enqueued once per second when fewer than 32 events are waiting. Blocked or departed players can miss events. Keep handlers short and avoid relying on exact event counts.
 
@@ -262,7 +293,6 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | `landscape` | Meadow palette object. Keys `grass`, `flowers`, `fence`, `trees` and `hills` each take 2–8 colors. Include `grass` to enable flowers. |
 | `sound_sets` | Model IDs mapped to arrays of 1–8 clip IDs. See [Audio](#audio). |
 | `objects`, `prefabs`, `decorations` | Colliding placements, optional inline prefab definitions and visual-only placements |
-| `actions`, `props`, `meters` | Up to 24 key bindings, 64 initial interactive props and 4 HUD meters. Each dictionary uses valid IDs. |
 | `talk_range`, `npcs` | Interaction distance 0.1–10, default 3. Up to 32 NPCs. |
 | `portals` | Up to 8 fixed destination gates |
 | `mobs`, `vehicles` | Mob spawn dictionary and vehicle placement array |
@@ -270,42 +300,6 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | `locations` | Up to 64 named `[x,z]` points clear of walls and objects for scripted resets |
 
 The host adds models, decoded sounds, movement and HUD settings. Keep these in their dedicated files. A zone has no automatic visual marker, so place a landmark where players should enter.
-
-### Interactive props
-
-These map fields define a key that acts on the nearest matching prop, a global shortcut and a meter bound to `player.saved.food`.
-
-```json
-{
-  "actions": {
-    "pick": {"key":"F","label":"Pick berries","reach":2.5},
-    "eat": {"key":"G","label":"Eat a berry"}
-  },
-  "props": {"north": {"x":0,"z":3,"model":"fruit","action":"pick"}},
-  "meters": {"food": {"label":"Fullness","color":"ffbd62","max":100}}
-}
-```
-
-A positive `reach` up to 8 targets a prop. Zero or omitted reach makes the action global. Targeted actions can share a key. Global keys must be exclusive. Use one character from `1234567890BCFGHIJKLNOPRTUXYZ`. Action labels allow 40 bytes. Meter labels allow 20 bytes and require a positive maximum and RGB color.
-
-```luau
-return function(event, player, subject)
-    if event == "action" and subject == "pick" then
-        return {
-            produce = {berry = 2},
-            prop = {id = player.target, model = "bush",
-                next = {after = 25, model = "fruit", action = "pick"}}
-        }
-    elseif event == "action" and subject == "eat" then
-        return {take = {berry = 1}, save_key = "food",
-            save_value = math.min(100, (player.saved.food or 0) + 10)}
-    end
-end
-```
-
-Props are visual and nonblocking. Each replacement needs a listed model. New placements require `x` and `z`. Existing positions and optional yaw carry forward. Omitting `action` or `next` clears that field. Use `prop = {id = player.target, remove = true}` to remove a prop. The host tracks up to 128 overrides including removed map placements.
-
-One optional `next` stage changes the model and optional action after 1–31,536,000 seconds. The server checks the deadline when simulation resumes. World storage preserves overrides and deadlines across restarts.
 
 ### Models and prefabs
 
@@ -372,11 +366,11 @@ List `player.json` to override any of these defaults. Times are in seconds.
 | `regen_per_second` | 5, integer 0–60 |
 | `respawn_seconds` | 1.5, range 0–300 |
 
-In `hud.json` use any of `progress`, `quests`, `banner`, `flight`, `interaction`, `pack`, `actions`, `meters` and `custom`. Each widget can set `offset` as two signed 16-bit pixel offsets, `label` up to 60 bytes, `color` and `hidden`. Defaults are zero offset, built-in text and color, and visible when relevant. The custom widget displays the label followed by the script's `hud` text. It disappears when that text is empty.
+In `hud.json` use `progress`, `quests`, `flight`, `interaction` and `pack`. Each widget can set `offset` as two signed 16-bit pixel offsets, `label` up to 60 bytes, `color` and `hidden`. Use a client `Draw` listener for custom HUD elements.
 
 ```json
 {
-  "custom": {"color":"ffce67","offset":[0,12]},
+  "progress": {"color":"ffce67","offset":[0,12]},
   "pack": {"label":"Equipment"},
   "flight": {"hidden":true}
 }
@@ -464,7 +458,7 @@ List `quests/<id>.json` and place its giver on the map. The player accepts and h
 | `talk` | NPC ID. Interact within talk range. |
 | `explore` | Zone ID. Enter it while alive. |
 | `escort` | Zone ID. Also set `escort` to the mob type ID and `goal` to 1. A living follower must be in the zone within four units of its living leader. |
-| `custom` | Any valid target ID. Return `{credit = "target_id"}` from a script. |
+| `custom` | Any valid target ID. Call `player:credit("target_id")` from a player hook. |
 
 Goals are positive integers, at most 64 for gather and deliver. **Community worlds** have mob XP, quest XP, quest coins and shop sell prices forced to zero. The host's configured home world can award these. Use saved counters, items or local progression for community rewards.
 
@@ -694,9 +688,9 @@ Place up to eight with a map field like `"vehicles":[{"id":"scout_1","kind":"sco
 
 ### Updates and saves
 
-The host can refresh an active world from a new default-branch commit. Preserve item IDs, quest IDs, vehicle IDs and saved keys across updates. Keep room for everyone currently connected. Restored inventories must still fit. Moving obstacles onto players, replacing occupied vehicles or changing scripts or locations while a step callback blocks updates can prevent a refresh.
+The host can refresh an active world from a new default-branch commit. Preserve item IDs, quest IDs, vehicle IDs and saved keys across updates. Keep room for everyone currently connected. Restored inventories must still fit. Moving obstacles onto players, replacing occupied vehicles or changing scripts or locations while a `Step` listener blocks updates can prevent a refresh.
 
-The host preserves player progress and shared world values across compatible updates. The Luau runtime, temporary state, timers and custom HUD are recreated. Avoid depending on `join` alone to rebuild transient state after a live update. When a refresh fails, the previous revision stays active.
+The host preserves player progress and shared world values across compatible updates. The Luau runtime, temporary state, timers and custom HUD are recreated. Avoid depending on `Join` alone to rebuild transient state after a live update. When a refresh fails, the previous revision stays active.
 
 ### Diagnostics
 
@@ -706,9 +700,9 @@ In the game, open **World diagnostic** or **Game menu → Last world report** wh
 | --- | --- |
 | Resolve default branch | Public access, exact repository URL and a commit on the default branch |
 | Download or parse | Root folder, filename case, missing files, byte limits, JSON syntax and unknown fields |
-| Validate world.json | Engine version, IDs, supported paths, duplicates, map excluded from `files` and entry script present if using modules |
+| Validate world.json | Engine version, IDs, supported paths, duplicates and map excluded from `files` |
 | Validate package | Missing model or other referenced ID, inaccessible spawn, invalid dimensions, incorrect inventory layout or missing Luau return function |
 | Apply update | Capacity, active inventories, occupied vehicles, script state and new collisions |
-| Script disabled during an event | Fix the reported handler or module error and publish a corrected revision. A nil lookup, wrong return type or exceeded budget can disable all scripts. |
-| Action has no effect | Check exact action fields, data types, IDs, current player state, inventory space, placement and caps. Missing actions do not usually produce an error report. |
+| Script disabled during an event | Fix the reported script and publish a corrected revision. A nil lookup, wrong return type or exceeded budget can disable all scripts. |
+| Input has no effect | Check the key binding, listener, player state, inventory space, reach, target bounds and model. |
 | No XP or sell income | Community world reward restrictions apply even when the JSON contains a positive value. |
