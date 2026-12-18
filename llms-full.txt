@@ -11,7 +11,7 @@ A world is a standalone repository. You can author it with a text editor alone. 
 1. Choose the first thing players see and do. Pick a short map ID such as `harbor`.
 2. Put `world.json` at the repository root. Its `entry_map` selects one file at `maps/<id>.json`. These two files are enough for a walkable world.
 3. Place spawns, landmarks and interaction zones on the X/Z plane. Add definitions for the features you use. List each additional runtime file once in `files`.
-4. Register systems and key listeners in `scripts/server/`. Draw local UI in `scripts/client/`. Put common values in `scripts/shared/`. All three folders are optional.
+4. Register systems and key listeners in `scripts/server/`. Draw local UI in `scripts/client/`. Put common values in `scripts/shared/`. Use `scripts/entities/` for prefabs and `scripts/systems/` for shared server behavior. All script folders are optional.
 5. When the owner is ready to publish, put the files on the default branch of a public GitHub repository. See [Publish and enter](#publish-and-enter).
 
 **Working with an agent?** On the [docs site](https://brickwall.dev/mmo/docs/), use **Copy agent prompt** and add the setting, what players do, and what counts as success. The complete [plain-text guide](https://brickwall.dev/mmo/docs/llms-full.txt) also works as a single attachment.
@@ -47,7 +47,7 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
 | Visuals | `models/<id>.json`, `prefabs/<id>.json`, `materials.json` |
 | Ground vehicles and flight | `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
 | Sound | `audio/<id>.wav` |
-| Scripts | `scripts/server/<id>.luau`, `scripts/client/<id>.luau`, `scripts/shared/<id>.luau` |
+| Scripts | `scripts/entities/<id>.luau`, `scripts/systems/<id>.luau`, `scripts/server/<id>.luau`, `scripts/client/<id>.luau`, `scripts/shared/<id>.luau` |
 
 Use UTF-8 JSON with double quotes, no comments, no trailing commas and only documented fields. Most records reject unknown keys. Numbers in package JSON must have absolute value at most 1,000,000, with tighter limits below. Colors are six RGB hex digits without `#`. Text lengths are measured in UTF-8 bytes.
 
@@ -83,7 +83,8 @@ In `scripts/server/`, register listeners with `hook.Add(event, id, callback)`. A
 | --- | --- | --- |
 | `Start` | None | Once after saved entities load, before the first update |
 | `Step` | `tick, players, world` | After movement and before combat. See [Simulation hooks](#simulation-hooks). |
-| `LethalHit` | `tick, ownerId, victimId` | Immediately after a lethal player projectile hit |
+| `WeaponHit` | `tick, attackerId, victim, part, damage, item, distance` | Before a cast or sweep damages a player or humanoid. Return an integer 0–255 to override damage. |
+| `LethalHit` | `tick, ownerId, victimId` | Immediately after a lethal player weapon hit |
 | `Update` | `dt` | After combat and before ECS systems, with elapsed simulation seconds |
 | Player events | `player, subject` | After ECS systems. See [Events and subjects](#events-and-subjects). |
 | `Input` | `player, key, entity` | After player events, for validated presses of bound keys. Global keys pass nil for the entity. |
@@ -123,9 +124,9 @@ ecs.system({"Lamp", "Burning"}, function(lamp, dt)
 end, 0.25)
 ```
 
-Each script entity has a stable `id`. Use `ecs.find(id)`, `ecs.spawn(id)` and `entity:despawn()` inside callbacks. `ecs.query({"A","B"})` lists entities with both components in ID order. A system takes the same filter, a function receiving each match and elapsed simulation seconds, and an optional interval in seconds. It runs on the first step and defaults to every step. `ecs.now()` returns Unix seconds for catching up after idle time. During startup, `ecs.previousProp(id)` exposes a previous prop's model and optional deadline for migration.
+Each script entity has a stable `id`. Use `ecs.find(id)`, `ecs.spawn(id)` and `entity:despawn()` inside callbacks. `ecs.query({"A","B"})` lists entities with both components, grouped by world entities, inventory items and moving projectiles. A system takes the same filter, a function receiving each match and elapsed simulation seconds, and an optional interval in seconds. It runs on the first step and defaults to every step. `ecs.now()` returns Unix seconds for catching up after idle time. During startup, `ecs.previousProp(id)` exposes a previous prop's model and optional deadline for migration.
 
-`entity:add` and `entity:set` create or replace a component. `entity:get` reads a copy. Write changes back with `set`. Components persist with world storage and are visible to clients. Each world supports 64 script entities and 24 systems. Each entity has up to 12 components totaling 2 KiB. Each component has up to 12 named fields containing booleans, numbers up to 10¹² in magnitude or strings up to 128 bytes. Entity IDs, component names and field names follow the manifest ID rules.
+`entity:add` and `entity:set` create or replace a component. `entity:get` reads a copy. Write changes back with `set`. Ordinary world entities persist with world storage and are visible to clients. [Tool entities](#tool-entities) and moving projectiles have separate lifetimes and visibility. Each world supports 64 script entities and 24 systems. Each entity has up to 12 components totaling 2 KiB. Each component has up to 12 named fields containing booleans, numbers up to 10¹² in magnitude or strings up to 128 bytes. Entity IDs, component names and field names follow the manifest ID rules.
 
 `Position` uses map coordinates `x`, `z`, optional elevation `y` and optional `yaw` in radians. Both optional values default to zero. `Model.id` selects the visual. `Bounds` defines a nonblocking box extending up from the entity's position, with `width`, `depth` and `height` from 0.01 to 16. It supports targeting and detection by triggers.
 
@@ -293,7 +294,7 @@ end)
 | Player field | Effect |
 | --- | --- |
 | `hold_respawn`, `reset`, `yaw` | Suspend automatic respawn, reset health and position at a named location, or specify camera yaw in radians for the reset. |
-| `targets`, `fire_zone` | An array of player IDs eligible for projectile hits. Both players must have a `targets` array. An optional zone ID restricts shot origins. |
+| `targets`, `fire_zone` | An array of player IDs eligible for weapon hits. Set `targets` on both players for projectile lag compensation. An optional zone ID restricts shot origins. |
 | `color`, `prefix`, `suffix`, `occlude` | Hex color for armbands and nameplate, text before and after the name, and whether to hide obstructed nameplates. |
 | `view` | A flat table sent to this player as `view.data` for the current step. Uses the same limits as component fields. |
 | `notice` | Show a message up to 140 bytes. |
@@ -314,7 +315,7 @@ The subject is a string. An empty subject is `""`.
 | `Talk` | NPC ID. Accepted in-range interaction, limited to once per second per player. |
 | `QuestAccept` | Quest ID. A quest becomes active. |
 | `Quest` | Quest ID. Successful hand-in at its giver. |
-| `Attack` | Equipped item ID. Accepted melee swing or projectile launch. A hit is not guaranteed. |
+| `Attack` | Equipped item kind, once per launched cast or sweep batch, even if it misses. |
 | `Kill` | Mob definition ID, such as `boar`. Sent to the killer. |
 | `PlayerKill` | Victim's numeric player ID as decimal text. Sent to the shooter on a lethal PvP shot. |
 
@@ -511,20 +512,106 @@ A fixed portal is an entry in the map's `portals` array with a repository `url`,
 
 An `items/<id>.json` definition needs a nonempty `name` up to 80 bytes, a `model` ID, `tint` color and `size` in inventory cells, each axis an integer 1–6. Up to 40 item types are supported. Leave `slot` out for ordinary cargo. Optional `armor` is an integer 0–255. Optional `trail` is `[edge,tip]` with 0 < edge < tip ≤ 10.
 
-A weapon must use `slot` equal to `main` and define exactly one attack. Other slots cannot define attacks. All tick fields are integers at 60 ticks per second.
+### Tool entities
 
-```json
-{
-  "name": "Oar",
-  "model": "oar",
-  "tint": "945d38",
-  "size": [1,3],
-  "slot": "main",
-  "melee": {"damage":8,"reach":2,"half_angle_degrees":45,"interval_ticks":42,"impact_ticks":12}
-}
+Define each tool in a server Luau file listed in `world.json`. This example in `scripts/entities/oar.luau` creates the inventory kind `oar`, so only its model needs a separate JSON definition.
+
+```luau
+ecs.prefab("oar", {
+    Item = {name="Oar", width=1, height=3, slot="main", tint="945d38"},
+    Model = {id="oar"},
+    Tool = {aim_reach=2},
+    Paddle = {damage=8},
+    Grip = {charges=3},
+}, {persist={"Grip"}, replicate={"Grip"}})
+
+ecs.on("PrimaryPressed", {"Paddle", "ToolInput"}, function(oar)
+    local now = oar:get("ToolInput").tick
+    local cooldown = oar:get("Cooldown")
+    if cooldown and now < cooldown.ready then return end
+    if oar:sweep({damage=oar:get("Paddle").damage, reach=2,
+        half_angle_degrees=45, interval_ticks=42, impact_ticks=12}) then
+        oar:set("Cooldown", {ready=now+42})
+    end
+end)
+
+ecs.on("SecondaryPressed", {"Paddle", "Grip"}, function(oar)
+    local grip = oar:get("Grip")
+    if grip.charges > 0 and oar:owner().hp < 100 then
+        oar:healOwner(5)
+        grip.charges -= 1
+        oar:set("Grip", grip)
+    end
+end)
 ```
 
-Melee requires damage 1–255, positive reach, a half angle of 0–180 degrees and 0 < impact ticks < interval ticks. A firearm instead uses `"firearm":{"damage":12,"speed":60,"interval_ticks":9}` with damage 1–255 and positive speed and interval.
+`Tool` marks an item as usable. Its optional fields are `shoulder` and `compact` for pose and `aim_reach` for close-range targeting. Set `Model.edge` and `Model.tip` for a blade trail. An existing JSON item can instead specify `"prefab":"oar"` and supply the metadata itself. Omit `Item` from that prefab.
+
+Each copy gets a stable entity ID and its own components. In a player event, use `ecs.find(player.active_tool)` when the player has an active tool. Entries in `player:inventory()` expose `entity` for ECS access and `id` for moving the item. Use `player:setActiveTool("sidearm")` to switch from the default `main` slot. `local item = player:spawnItem("oar", true)` returns the new entity immediately, or nil if placement fails. The optional second argument equips it. Customize it with `item:add` in the same callback. Equipment and input transitions run on the next simulation step.
+
+| Component | Contents supplied by the server |
+| --- | --- |
+| `Item` | Inventory `kind`, current `slot` and numeric inventory `id`. |
+| `Owner` | Holder's `id`, `hp`, `x`, `y`, `z`. Negative IDs identify humanoid NPCs. |
+| `Equipped` | Present on the active tool of a living holder. |
+| `ToolInput` | While usable, includes `tick`, `primaryPressed`, `primaryHeld`, `primaryReleased`, `primaryTicks`, matching `secondary` fields and `reloadPressed`. Times use server ticks at 60 Hz. |
+| `Aim` | Latest shoulder origin `x,y,z`, unit direction `dx,dy,dz` and `yaw`. |
+
+`ecs.on(event, requiredComponents, callback)` runs every matching listener in registration order. Later listeners see earlier component changes. Use `entity:emit("Fired", damage)` for custom events. Built-in events include `Equipped`, `Unequipped`, `InputCancelled`, `PrimaryPressed`, `PrimaryReleased`, `SecondaryPressed`, `SecondaryReleased` and `ReloadPressed`. Left and right mouse buttons drive primary and secondary, and R requests reload unless the world binds it separately. Handle cancellation to clear temporary state such as zoom.
+
+A prefab accepts up to 16 components totaling 4 KiB. Select component names in `persist` to save changes and removals with that particular item. Other changes are temporary. Use `replicate` to expose selected components of the active tool to its holder's client through `view.tool` and client `ecs.query`. For example, replicate `Magazine` to draw ammunition and `Camera` for `zoom` (1–20) and `sensitivity` (0.05–3).
+
+### Shared behavior and attachments
+
+Put shared systems in `scripts/systems/`. This system handles automatic fire for any tool with the matching components. The world owns cadence, ammunition and the decision to fire.
+
+```luau
+ecs.system({"ToolInput","Aim","Automatic","Magazine"}, function(tool)
+    local input = tool:get("ToolInput")
+    if not input.primaryPressed and not input.primaryHeld then return end
+    local gun = tool:get("Automatic")
+    local mag = tool:get("Magazine")
+    if input.tick < (gun.ready or 0) or mag.rounds == 0 then return end
+    if tool:cast({damage=20, range=90, speed=60}) then
+        gun.ready = input.tick + 6
+        mag.rounds -= 1
+        tool:set("Automatic", gun)
+        tool:set("Magazine", mag)
+        tool:emit("Fired")
+    end
+end)
+
+ecs.on("Fired", {"Recoil"}, function(tool)
+    tool:effect({recoil=tool:get("Recoil").kick})
+end)
+```
+
+A world can add and remove an `Optic` component, handle secondary input and write `Camera` while aiming. Include `Optic` in `persist` to remember the choice. For distinct entities, `ecs.spawn("scope")` creates a world entity from a registered prefab. `scope:attach(tool,"Rail")` stores a `Parent` link. Resolve it with `scope:parent()` and use `tool:anchor("Rail")` for a point with optional `forward` along aim and world-axis `x,y,z` offsets. The world controls compatibility, positioning, removal and cleanup.
+
+### Tool effects
+
+Queue effects on the usable tool. An activation can combine up to eight casts and one sweep per simulation tick. The server rechecks equipment and permissions before combat and limits each actor to 64 active or recently stopped casts. A player's `Attack` event fires once when the server launches a batch.
+
+| Method | Behavior |
+| --- | --- |
+| `tool:cast(spec)` | Integer `damage` 1–255 and `range` 0.01–1024. Omit `speed` for hitscan or supply 0.1–10000 units per second for up to five seconds of flight. Optional `yaw` and `pitch` offsets use radians. |
+| `tool:sweep(spec)` | Integer `damage` 1–255, `reach` 0.01–32, `half_angle_degrees` 0–180, optional `yaw` offset and a positive `impact_ticks` below `interval_ticks` (1–3600). |
+| `tool:healOwner(amount)` | Restore up to 255 HP to the player holding the tool. |
+| `tool:effect(spec)` | Send feedback to the holder. Optional `recoil` uses degrees from −45 to 45 and `sound` selects a world audio clip. |
+
+Moving casts accept `components` with up to eight custom components totaling 1 KiB. In flight they expose `Projectile` with `owner`, `item` and `distance`, plus `Position` and writable `Velocity`. The host handles collision, range and expiry. For a cast with `components={Gravity={acceleration=5}}`, the world can bend its trajectory each step.
+
+```luau
+ecs.system({"Projectile","Velocity","Gravity"}, function(arrow, dt)
+    local v = arrow:get("Velocity")
+    v.y -= arrow:get("Gravity").acceleration * dt
+    arrow:set("Velocity", v)
+end)
+```
+
+`WeaponHit` receives the original item ID, distance, victim ID and equipment via `victim.id` and `victim.equipped`, and part `head`, `chest`, `abdomen` or `legs`. For casts, `ProjectileHit` runs afterward with the same arguments and adjusted damage.
+
+### Starting inventory
 
 **inventory.json** requires `starter`, even if empty. Here the oar starts equipped. List the item, its model and the inventory in `world.json`.
 
@@ -581,7 +668,7 @@ Goals are positive integers, at most 64 for gather and deliver. **Community worl
 
 ### Audio
 
-List `audio/<id>.wav` clips in the manifest. Use nonempty 16-bit PCM WAV, mono or stereo, 8,000–96,000 Hz. Each file still has the 65,536 byte download limit. Map a model to one or more clips with a map field such as `"sound_sets":{"oar":["swing_a","swing_b"]}`. The client picks a clip for supported weapon and creature sounds. Luau cannot play arbitrary clips.
+List `audio/<id>.wav` clips in the manifest. Use nonempty 16-bit PCM WAV, mono or stereo, 8,000–96,000 Hz. Each file still has the 65,536 byte download limit. Map a model to one or more clips with a map field such as `"sound_sets":{"oar":["swing_a","swing_b"]}`. The client picks a clip for supported weapon and creature sounds. A tool can also request a listed clip by ID with `tool:effect({sound="swing_a"})`.
 
 ## Creatures and multiplayer
 
