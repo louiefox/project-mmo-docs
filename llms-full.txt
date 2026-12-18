@@ -44,7 +44,7 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
 | --- | --- |
 | Settings | `player.json`, `hud.json`, `inventory.json` |
 | Gameplay | `items/<id>.json`, `mobs/<id>.json`, `quests/<id>.json` |
-| Visuals | `models/<id>.json`, `prefabs/<id>.json` |
+| Visuals | `models/<id>.json`, `prefabs/<id>.json`, `materials.json` |
 | Ground vehicles and flight | `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
 | Sound | `audio/<id>.wav` |
 | Scripts | `scripts/server/<id>.luau`, `scripts/client/<id>.luau`, `scripts/shared/<id>.luau` |
@@ -453,8 +453,19 @@ A model file is an array of 1–128 parts. Center a standing part at half its he
 | `position`, `rotation` | Optional local XYZ triples, default zero. Position components −30 to 30. |
 | `anchor` | Optional rig attachment name up to 32 bytes |
 | `motion`, `ink`, `glow` | Optional motion `pulse` or `spark` on map objects. Outline defaults true and glow defaults false. |
+| `material` | Optional ID from `materials.json`. Omit for cel shading. Cloth and glowing parts use their own shaders. |
 | `sides`, `profile` | For profile shapes, 3–20 sides and 2–16 bottom-to-top `[height,width,depth,zOffset]` rings. Components −30 to 30. |
 | `vertices` | For triangles, 3–768 XYZ triples grouped by threes. Components −30 to 30. |
+
+**Materials.** List `materials.json` in `world.json` to share finishes across models. Each material requires `metallic` and `roughness` from 0 to 1. Higher metallic values tint reflections with the part color. Lower roughness gives sharper highlights.
+
+```json
+{
+  "polished_steel": {"metallic": 0.95, "roughness": 0.14}
+}
+```
+
+Add `"material":"polished_steel"` to each metal part. Keep `color` on each part. Combining a material with `"glow":true` or `"shape":"cloth"` fails validation.
 
 **Anchors.** Humans support `body`, `head` and `arms`, `elbows`, `thighs`, `knees`, `shins`, `feet` each suffixed with `0` or `1`. Equipment also supports `weapon`. Quadrupeds support `body`, `head` and `leg0` through `leg3`. Bipeds use `bone0` through `bone28`. Aircraft use `rotor` and `tail_rotor`. Align the geometry to the rig's local origin.
 
