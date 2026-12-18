@@ -43,7 +43,7 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
 | Purpose | Paths |
 | --- | --- |
 | Settings | `player.json`, `hud.json`, `inventory.json` |
-| Gameplay | `items/<id>.json`, `mobs/<id>.json`, `quests/<id>.json` |
+| Gameplay | `items/<id>.json`, `mobs/<id>.json` |
 | Visuals | `models/<id>.json`, `prefabs/<id>.json`, `materials.json` |
 | Ground vehicles and flight | `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
 | Sound | `audio/<id>.wav` |
@@ -313,13 +313,11 @@ The subject is a string. An empty subject is `""`.
 | `ZoneLeave` | Zone ID. Player exits or dies while inside. |
 | `Timer` | Timer ID. A one-shot timer for this player expires. |
 | `Talk` | NPC ID. Accepted in-range interaction, limited to once per second per player. |
-| `QuestAccept` | Quest ID. A quest becomes active. |
-| `Quest` | Quest ID. Successful hand-in at its giver. |
 | `Attack` | Equipped item kind, once per launched cast or sweep batch, even if it misses. |
 | `Kill` | Mob definition ID, such as `boar`. Sent to the killer. |
 | `PlayerKill` | Victim's numeric player ID as decimal text. Sent to the shooter on a lethal PvP shot. |
 
-There is no generic disconnect, chat, collision, item pickup, dialogue choice or vehicle callback. Use zones, timers, quests and the available player fields for interactions.
+There is no generic disconnect, chat, collision, item pickup, dialogue choice or vehicle callback. Use zones, timers and the available player fields for interactions.
 
 ### Player and world
 
@@ -330,7 +328,6 @@ Use these methods inside player events and `Input` listeners. ECS methods are al
 | `ecs.read(key)`, `ecs.save(key, integer)` | Read or write a world-wide saved integer. An unset key returns nil. |
 | `player:heal(amount)`, `player:damage(amount)` | Change a living player's health by 1–255. Damage applies on foot. |
 | `player:timer(id, seconds)` | Schedule or replace a one-shot `Timer` event in 0.05–3,600 seconds. |
-| `player:credit(id)` | Credit a matching custom quest objective. |
 | `player:teleport(x, z)` | Move a living player on foot to a clear location. Returns true on success. |
 | `player:summon(kind, x, z, follow)` | Spawn a mob at a clear location. Returns its numeric slot or nil. A true final argument makes the mob follow this player. |
 | `player:order(slot, order)` | Change an existing mob's behavior to `follow`, `passive`, `aggressive`, `retaliate` or `reset`. |
@@ -496,7 +493,7 @@ In `hud.json` use `progress`, `quests`, `flight`, `interaction` and `pack`. Each
 
 ### NPCs and portals
 
-Each `npcs` entry needs a unique `id`, `title` up to 64 bytes, `greeting` up to 512 bytes, in-bounds `x` and `z`, and a skin `color`. Optional fields are `shop`, `hood`, `beard` booleans, `hair` color, `outfit` model ID, `jaw` 0–2 and `style` 0–3. Use `replies` to map up to six button labels of at most 64 bytes to responses of at most 512 bytes. An NPC with `shop: true` uses the world's offers.
+Each `npcs` entry needs a unique `id`, `title` up to 64 bytes, `greeting` up to 512 bytes, in-bounds `x` and `z`, and a skin `color`. Optional fields are `hood` and `beard` booleans, `hair` color, `outfit` model ID, `jaw` 0–2 and `style` 0–3. Use `replies` to map up to six button labels of at most 64 bytes to responses of at most 512 bytes.
 
 A fixed portal is an entry in the map's `portals` array with a repository `url`, a `name` up to 64 bytes and `x`, `z` strictly inside the field. Replace the sample destination with an actual public world.
 
@@ -652,7 +649,7 @@ end)
 {
   "starter": [{"kind":"oar","slot":"main"}],
   "layout": {"pockets":[4,1],"pack_width":6,"loot":[4,3]},
-  "offers": [{"kind":"oar","buy":30,"sell":0,"keep_last":true}]
+  "keep_last": ["oar"]
 }
 ```
 
@@ -663,41 +660,12 @@ end)
 | `layout.slots` | Up to nine unique IDs. Defaults are `helmet`, `chestplate`, `leggings`, `boots`, `shoulders`, `cloak`, `backpack`, `gloves`, `main`. Reserve `pack`, `pockets` and `loot` for grids. |
 | `layout.labels` | Optional map of slot IDs to display names up to 24 bytes |
 | `pack_rows` | Item field required for backpacks only. Use 1 through 7 minus pocket height. Equip a backpack for pack space. |
-| `offers` | Up to three shop entries with `kind`, nonnegative integer `buy` and `sell`, and optional `keep_last`. Community worlds get zero sell value. |
+| `keep_last` | Optional item IDs. Players must keep one copy of each when trading or listing items. |
 | `retired` | Array of removed item IDs. Restoring an inventory discards these items. A retired ID cannot also be defined. |
 
-### Quests and rewards
+### Global quests and rewards
 
-List `quests/<id>.json` and place its giver on the map. The player accepts and hands in the quest at that NPC. Include all five story strings and both reward numbers even when rewards are zero.
-
-```json
-{
-  "giver":"keeper",
-  "objective":"explore",
-  "target":"pier",
-  "goal":1,
-  "reward":{"xp":0,"coins":0},
-  "story":{
-    "title":"The old pier",
-    "offer":"Check the moorings at the pier.",
-    "reminder":"The pier is past the lantern.",
-    "objective":"Reach the pier",
-    "thanks":"The boats can come in now."
-  }
-}
-```
-
-| Objective | Target and credit |
-| --- | --- |
-| `kill` (default) | Mob type ID. Kill that type. |
-| `gather` | Unequippable item ID. Have the required quantity. |
-| `deliver` | Same as gather, with items consumed at hand-in. |
-| `talk` | NPC ID. Interact within talk range. |
-| `explore` | Zone ID. Enter it while alive. |
-| `escort` | Zone ID. Also set `escort` to the mob type ID and `goal` to 1. A living follower must be in the zone within four units of its living leader. |
-| `custom` | Any valid target ID. Call `player:credit("target_id")` from a player hook. |
-
-Goals are positive integers, at most 64 for gather and deliver. **Community worlds** have mob XP, quest XP, quest coins and shop sell prices forced to zero. The host's configured home world can award these. Use saved counters, items or local progression for community rewards.
+The host tracks daily and weekly quests across worlds. Only global quests grant account XP. Quest completions and level increases grant coins. Worlds can award items and maintain local counters. Players sell items through direct trades or marketplace listings.
 
 ### Audio
 
@@ -709,7 +677,7 @@ List `audio/<id>.wav` clips in the manifest. Use nonempty 16-bit PCM WAV, mono o
 
 List `mobs/<id>.json` and `models/<model>.json`. Add a dictionary such as `"mobs":{"boar":[[6,-4],[-8,5]],"skeleton":[[10,10]]}` to the map. Each key is a mob definition ID and each pair is a home position. Keep placements clear of obstacles inside the field. Leave space below 48 total for scripted summons.
 
-Each definition requires `name` up to 80 bytes, a listed `model`, nonnegative integer `xp`, nonnegative `respawn_seconds`, positive `leash` and a `behavior` object. Optional `temperament` values are `passive`, `retaliate` and `aggressive`. Only the two behavior types below are supported. Treat their nested fields as required.
+Each definition requires `name` up to 80 bytes, a listed `model`, nonnegative `respawn_seconds`, positive `leash` and a `behavior` object. Optional `temperament` values are `passive`, `retaliate` and `aggressive`. Only the two behavior types below are supported. Treat their nested fields as required.
 
 #### Quadrupeds
 
@@ -721,7 +689,6 @@ Supply 1–32 hit sections with positive radii and part `head` or `body`, four l
 {
   "name": "Wild boar",
   "model": "boar",
-  "xp": 0,
   "respawn_seconds": 10,
   "leash": 9,
   "temperament": "retaliate",
@@ -807,7 +774,6 @@ Optional top-level `health` is an integer 1–255. Omitting it uses the rig's br
 {
   "name": "Skeleton",
   "model": "skeleton",
-  "xp": 0,
   "respawn_seconds": 10,
   "leash": 7,
   "temperament": "aggressive",
@@ -925,7 +891,7 @@ Place up to eight with a map field like `"vehicles":[{"id":"scout_1","kind":"sco
 
 ### Updates and saves
 
-The host can refresh an active world from a new default-branch commit. Preserve item IDs, quest IDs, vehicle IDs and saved keys across updates. Keep room for everyone currently connected. Restored inventories must still fit. Moving obstacles onto players, replacing occupied vehicles or changing scripts or locations while a `Step` listener blocks updates can prevent a refresh.
+The host can refresh an active world from a new default-branch commit. Preserve item IDs, vehicle IDs and saved keys across updates. Keep room for everyone currently connected. Restored inventories must still fit. Moving obstacles onto players, replacing occupied vehicles or changing scripts or locations while a `Step` listener blocks updates can prevent a refresh.
 
 The host preserves player progress and shared world values across compatible updates. The Luau runtime, temporary state, timers and custom HUD are recreated. Avoid depending on `Join` alone to rebuild transient state after a live update. When a refresh fails, the previous revision stays active.
 
@@ -942,4 +908,3 @@ In the game, open **World diagnostic** or **Game menu → Last world report** wh
 | Apply update | Capacity, active inventories, occupied vehicles, script state and new collisions |
 | Script disabled during an event | Fix the reported script and publish a corrected revision. A nil lookup, wrong return type or exceeded budget can disable all scripts. |
 | Input has no effect | Check the key binding, listener, player state, inventory space, reach, target bounds and model. |
-| No XP or sell income | Community world reward restrictions apply even when the JSON contains a positive value. |
