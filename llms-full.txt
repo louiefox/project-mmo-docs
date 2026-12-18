@@ -55,7 +55,7 @@ Use UTF-8 JSON with double quotes, no comments, no trailing commas and only docu
 | --- | --- |
 | `world.json` | 8,192 |
 | Each model | 131,072 |
-| Each other file including the map | 65,536 |
+| Each file other than the manifest, models and map | 65,536 |
 | Entry map plus all files combined, excluding the manifest | 524,288 |
 
 ### Publish and enter
@@ -128,7 +128,7 @@ Each script entity has a stable `id`. Use `ecs.find(id)`, `ecs.spawn(id)` and `e
 
 `entity:add` and `entity:set` create or replace a component. `entity:get` reads a copy. Write changes back with `set`. Ordinary world entities persist with world storage and are visible to clients. [Tool entities](#tool-entities) and moving projectiles have separate lifetimes and visibility. Each world supports 64 script entities and 24 systems. Each entity has up to 12 components totaling 2 KiB. Each component has up to 12 named fields containing booleans, numbers up to 10¹² in magnitude or strings up to 128 bytes. Entity IDs, component names and field names follow the manifest ID rules.
 
-`Position` uses map coordinates `x`, `z`, optional elevation `y` and optional `yaw` in radians. Both optional values default to zero. `Model.id` selects the visual. `Bounds` defines a nonblocking box extending up from the entity's position, with `width`, `depth` and `height` from 0.01 to 16. It supports targeting and detection by triggers.
+`Position` uses map coordinates `x`, `z`, optional elevation `y` and optional `yaw` in radians. Omitting `y` places the entity on the terrain. An explicit `y` sets the absolute elevation. Yaw defaults to zero. `Model.id` selects the visual. `Bounds` defines a nonblocking box extending up from the entity's position, with `width`, `depth` and `height` from 0.01 to 16. It supports targeting and detection by triggers.
 
 ### Trigger volumes
 
@@ -179,7 +179,7 @@ Both forms use the box center, full dimensions in XYZ order (0.01–300 each), a
 
 `input.bind(key, reach)` registers an on-foot key press during script loading. Bind each key once, then share it across any number of `Input` listeners. A positive reach up to 8 sends the entity under the center of the camera to the callback. Omitting reach makes it global. The server checks the player, distance, facing, obstructions and target revision. Supported keys are `1234567890BCEFGHIJKLNOPRTUXYZ`. The host accepts up to five presses per second per player.
 
-In player and input hooks, `player` includes `id`, `name`, `hp`, `x`, `z`, `level`, `seated`, `tick` and `seconds`. Use `player:count(item)`, `player:read(key)`, `player:save(key, integer)` and `player:notice(message)`. Saved values appear in `view.saved` on this player’s client. `player:exchange({wood = 2}, {torch = 1})` takes unequipped ingredients and stores all outputs together. It returns false and reports a failed exchange. Use an empty table for either side.
+In player and input hooks, `player` includes `id`, `name`, `hp`, `x`, `y`, `z`, `level`, `seated`, `tick` and `seconds`. Use `player:count(item)`, `player:read(key)`, `player:save(key, integer)` and `player:notice(message)`. Saved values appear in `view.saved` on this player’s client. `player:exchange({wood = 2}, {torch = 1})` takes unequipped ingredients and stores all outputs together. It returns false and reports a failed exchange. Use an empty table for either side.
 
 ### Client hooks
 
@@ -279,7 +279,7 @@ The callback receives the entity's components, `id` and horizontal `distance`. T
 
 ### Simulation hooks
 
-`Step` receives the simulation tick, an array of players and a snapshot of the world's saved integers. Each player has `id`, `x`, `z`, `hp`, `seated`, `can_respawn` and a `zones` table keyed by zone ID. These snapshots support the output fields below. Use player events for inventory and ECS operations. Returning true from `Step` prevents incompatible live updates while a match is active. Returning true from `LethalHit` clears all projectile targets immediately.
+`Step` receives the simulation tick, an array of players and a snapshot of the world's saved integers. Each player has `id`, `x`, `y`, `z`, `hp`, `seated`, `can_respawn` and a `zones` table keyed by zone ID. These snapshots support the output fields below. Use player events for inventory and ECS operations. Returning true from `Step` prevents incompatible live updates while a match is active. Returning true from `LethalHit` clears all projectile targets immediately.
 
 ```luau
 hook.Add("Step", "Camp.visitors", function(tick, players, world)
@@ -344,7 +344,7 @@ The engine assigns initial slots from zero in sorted mob ID order, then placemen
 
 State keys and timer IDs follow the manifest ID rules. State values are signed 32-bit integers, from −2,147,483,648 to 2,147,483,647. Existing keys can be overwritten at the cap. There is no delete action. Reuse a bounded set of names. A `Tick` that increments a world counter will count players as well as seconds.
 
-**Sandbox.** Server globals are `shared`, `hook`, `ecs`, `input`, `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select` and `HZ`. There is no `require`, `print`, `task`, `game`, file access or HTTP. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. A runtime error disables scripting for the entire loaded world and clears queued events.
+**Sandbox.** Server globals are `shared`, `hook`, `ecs`, `input`, `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select` and `HZ`. Server scripts also have [`landscape`](#walkable-terrain) for height queries and startup placement. There is no `require`, `print`, `task`, `game`, file access or HTTP. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. A runtime error disables scripting for the entire loaded world and clears queued events.
 
 **Scheduling.** The simulation runs at 60 steps per second. The server handles up to eight queued events per step. Ordinary events drop when the queue reaches 64. Per-player ticks are only enqueued once per second when fewer than 32 events are waiting. Blocked or departed players can miss events. Keep handlers short and avoid relying on exact event counts.
 
@@ -358,7 +358,6 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 {
   "field_limit": 32,
   "player_spawns": [[0, 6], [2, 6]],
-  "generator": "flat",
   "ground_color": "60797a",
   "sky_color": "426584",
   "horizon_color": "ffd2ad",
@@ -377,11 +376,10 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | `player_spawns` | 1–64 clear `[x,z]` pairs inside the field. Keep clear of walls, objects and parked vehicles. Space points at least one unit apart. |
 | `zones` | Up to 32 IDs mapped to `[minX,minZ,maxX,maxZ]` inside the field. Each minimum must be strictly below its maximum. Zones can overlap. |
 | `triggers` | Up to 32 named [trigger volumes](#trigger-volumes). Script-spawned triggers use the separate script entity limit. |
-| `generator` | `"flat"` or `"meadow"`. Specify explicitly for predictable terrain. |
-| `ground_color`, `sky_color`, `horizon_color` | RGB hex strings. Ground color controls the flat surface. |
-| `meadow_seed` | Required integer for meadow generation. Reuse it for stable scenery. |
-| `grass_density`, `scatter_count` | Meadow density 0–200, default 68. Scatter count integer 0–200, default 84. |
-| `landscape` | Meadow palette object. Keys `grass`, `flowers`, `fence`, `trees` and `hills` each take 2–8 colors. Include `grass` to enable flowers. |
+| `ground_color`, `sky_color`, `horizon_color` | Six-digit RGB hex strings for the surface, zenith and horizon. |
+| `terrain` | Optional [grid of ground elevations](#walkable-terrain) across the field. |
+| `terrain_meshes` | Optional [solid triangles](#walkable-terrain) for cliffs, overhangs, caves and bridges. |
+| `environment`, `scenery` | Optional [ground, atmosphere and model layers](#landscape-and-lighting). |
 | `sound_sets` | Model IDs mapped to arrays of 1–8 clip IDs. See [Audio](#audio). |
 | `objects`, `prefabs`, `decorations` | Colliding placements, optional inline prefab definitions and visual-only placements |
 | `talk_range`, `npcs` | Interaction distance 0.1–10, default 3. Up to 32 NPCs. |
@@ -391,6 +389,89 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | `locations` | Up to 64 named `[x,z]` points clear of walls and objects for scripted resets |
 
 The host adds models, decoded sounds, movement and HUD settings. Keep these in their dedicated files. A zone has no automatic visual marker, so place a landmark where players should enter.
+
+### Walkable terrain
+
+Add a rectangular grid of Y heights to the map. Each row runs from negative X to positive X. Rows run from negative Z to positive Z. The outer samples sit at ±`field_limit`, with equal spacing along each axis. This example has a central ridge and a valley to the east.
+
+```json
+{
+  "field_limit": 40,
+  "player_spawns": [[0,0]],
+  "terrain": [
+    [0, 5, -2],
+    [1, 8, -4],
+    [0, 3, -1]
+  ]
+}
+```
+
+Use at least two rows and two columns. Grid resolution, slope and elevation have no terrain-specific caps. The map shares the 524,288-byte package budget and the JSON number limit applies. Each cell splits along the diagonal from its upper right sample to its lower left. Heights interpolate linearly across each triangle. Omit `terrain` for level ground at Y = 0.
+
+Add `terrain_meshes` alongside the grid or on level ground. Each mesh has a six-digit RGB `color`, absolute `[x,y,z]` vertices and triangles of three zero-based vertex indices. Each triangle must have nonzero area. Both faces are visible and solid. This example creates a raised deck with a ramp on the west side.
+
+```json
+{
+  "terrain_meshes": [{
+    "color": "87775f",
+    "vertices": [[-4,3,0],[-4,3,8],[4,3,8],[4,3,0],[-10,0,0],[-10,0,8]],
+    "triangles": [[0,1,2],[2,3,0],[4,5,0],[5,0,1]]
+  }]
+}
+```
+
+To make a cave, lower the base grid to the cave floor and build the walls and roof from triangles. The base remains solid. Players can walk under a roof with 1.8 metres of clearance, climb a ramp to the top and fall from a ledge. Steep faces can block movement. Camera rays and shots stop at the first surface.
+
+Ground-based AI, spawns, objects, portals, decorations and scenery use the base grid. The Y values of rigid body spawns, scenery layers and `landscape.place` are offsets above the local ground. Roof heights and map trigger positions are absolute. Keep large buildings on level patches.
+
+Server scripts can call `landscape.height(x, z)` at startup or during play to sample the base grid. Coordinates outside the field sample its nearest edge. Supply a third argument `landscape.height(x, z, y)` to include the highest mesh surface below `y`. The deck example returns 0 at `(0,4,1)` and 3 at `(0,4,5)`. Player `y` is the world height of the character centre, 0.9 above the surface when standing. For example, place a trigger centre one unit above the surface with `{x = x, y = landscape.height(x, z) + 1, z = z}`.
+
+### Landscape and lighting
+
+The map starts with a solid ground color and no scenery. Combine the following fields in the map to paint a shoreline, place a row of posts and scatter rocks around a path. List your static models in `world.json`.
+
+```json
+{
+  "ground_color": "60797a",
+  "environment": {
+    "variation": "385466", "noise_scale": 35, "margin": 60,
+    "fog_color": "b4cbd2", "fog_density": 0.012, "clouds": 0.6,
+    "sun_color": "ffd8a3", "sun_rotation": [-0.6, 1.2],
+    "patches": [
+      {"center":[0,12],"size":[60,32],"color":"c6b587","ellipse":true,"feather":2},
+      {"center":[0,9],"size":[4,18],"color":"9e8664","feather":0.3}
+    ]
+  },
+  "scenery": [
+    {"visual":"bollard","origin":[-10,0,0],"step":[2,0,0],"count":11,"shadows":true},
+    {"visual":"rock","origin":[0,0,12],"spread":[16,0,6],"count":80,"seed":137,
+     "scale":[0.4,1.5],"yaw":[0,6.283],"shade":0.3,"exclude":[[-3,0,3,20]]}
+  ]
+}
+```
+
+| Environment field | Meaning |
+| --- | --- |
+| `ground_visible`, `margin` | Set `false` to hide the base ground and keep collisions and mesh visibility. Margin extends the visible surface 0–256 units beyond each field edge, default 1. |
+| `variation`, `noise_scale` | Optional second ground color blended with noise. Scale 0.1–1000, default 90. |
+| `patches` | Up to 16 overlapping rectangles or ellipses, painted in order. Supply X/Z `center`, full `size` (0.01–2000 per axis) and `color`. Optional `ellipse` defaults to false, `yaw` and soft edge width `feather` default to zero. |
+| `fog_color`, `fog_density`, `clouds` | Fog tint, density and cloud strength. Both numbers accept 0–1. Zero disables the effect. |
+| `sun_color`, `sun_energy`, `sun_rotation` | Directional light color, energy 0–8 and [pitch, yaw] in radians. |
+| `ambient_color`, `ambient_energy` | Ambient light color and energy 0–8. |
+
+Each of up to 64 scenery layers takes a model ID `visual` and XYZ `origin`. Set `count` (1–10000, default 1) and add an XYZ `step` per copy or a random offset up to ±`spread` per axis. Both default to zero. An integer `seed` makes the pattern repeatable. Use ascending [min,max] pairs for `yaw` (±100 radians) and uniform `scale` (0.001–100). Defaults are zero rotation and unit scale. `shade` randomly darkens copies by up to 0–1. Shadows default off. `exclude` skips attempts inside up to 32 [minX,minZ,maxX,maxZ] rectangles.
+
+Server scripts can place individual models at load time with `landscape.place(visual, x, y, z, yaw?, scale?)`. For example, this ring follows the field size.
+
+```luau
+local radius = landscape.field_limit + 5
+for i = 0, 23 do
+    local angle = i * math.pi / 12
+    landscape.place("rock", radius * math.sin(angle), 0, radius * math.cos(angle), angle, 2)
+end
+```
+
+Keep coordinates within ±1000. Up to 1024 scripted placements share the scenery budget with map layers. Combined limits are 256 model parts across distinct visuals, 40000 part instances before exclusions and an estimated 2 million triangles. Use static parts without cloth or motion. Scenery is visual only. Use objects for collisions. Portal previews sample map layers and never execute destination scripts.
 
 ### Models and prefabs
 
@@ -413,7 +494,6 @@ A model defines appearance. A prefab links a model to collision and lighting. An
   "visual": "post",
   "player_radius": 0.55,
   "size": [0.5, 2.55, 0.5],
-  "clears_ground": true,
   "light": {"color":"ffbf77","height":2.2,"range":5,"energy":1.5}
 }
 ```
@@ -427,7 +507,6 @@ Add `"objects": [{"prefab":"post","x":3,"z":-4}]` to the map. For a purely visua
 | `size` | Collision dimensions `[width,height,depth]`, each 0.1–30. Match the model's extents. |
 | `player_radius` | Required for fixed objects, 0.1–15. Keep each placement this far inside the field. Fixed walls use this as padding on an axis-aligned rectangle and require zero yaw. Other fixed types use a circle for movement. |
 | `rigid_body` | Optional object. Use `{}` for a pushable prop with default physics. The server uses the oriented collision shape and `size` for contact and ignores `player_radius`. |
-| `clears_ground` | Optional boolean for meadow clearings, default false |
 | `light` | Optional object with `color`, `height` from −30 to 30, `range` 0.1–20 and `energy` 0–10 |
 
 For a pushable crate, a prefab can use `{"model":"blocks","visual":"crate","size":[1,1,1],"rigid_body":{"mass":8}}`. Place it in `objects` as usual. An optional placement `y` sets the initial base height from 0 to 100, default 0. Center the crate model at `[0,0.5,0]`. Rigid spheres need equal dimensions. Keep the entire shape inside the field.
