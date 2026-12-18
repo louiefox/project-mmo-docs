@@ -188,6 +188,8 @@ In `scripts/client/`, register callbacks with `hook.Add(event, id, callback)`. T
 | Event | Callback arguments | Timing |
 | --- | --- | --- |
 | `Start` | None | Once after registration, before the first update |
+| `Snapshot` | `frame` | Each server snapshot, with its corresponding `view.data` |
+| `Render` | `dt` | Each rendered frame before the camera and gameplay controls are applied, with elapsed seconds |
 | `Update` | `dt` | Each active frame, with elapsed seconds |
 | `Input` | `key, pressed` | Gameplay key press or release, ignoring repeats |
 | `Draw` | None | Each HUD redraw. Registering a drawing listener requests a redraw each active frame. |
@@ -229,9 +231,27 @@ Event names and IDs are case-sensitive string literals of 1–64 bytes. Listener
 
 Use `hook.Run("LampChanged", value)` to dispatch a custom event with up to eight arguments. Only the engine can dispatch built-in events. Dispatch supports eight levels of nesting and 1,024 statements across a chain of listeners.
 
+### Player snapshots and camera controls
+
+`Snapshot` supplies a read-only frame. `frame.tick` uses 60 ticks per second. Iterate `for _, player in ipairs(frame.players) do` or look up `scene.player(frame, id)`, which returns nil for an absent player. Player fields are `id`, `name`, `color`, `x`, `y`, `z`, `yaw`, `pitch` and `hp`. Health follows the world's visibility settings.
+
+Client scripts can keep frames, player poses, strings, numbers and booleans in a list declared with `local samples = {}`. Use `table.insert(samples, value)`, `table.remove(samples, index)`, `table.clear(samples)`, `#samples`, `samples[index]` and `ipairs(samples)`. Indices start at 1. Each list holds up to 96 entries and ignores further inserts until space is available.
+
+These calls apply for one `Render` callback cycle. Omitting them on the next frame restores normal rendering and controls.
+
+| Call | Effect |
+| --- | --- |
+| `camera.set(x, y, z, yaw, pitch, distance, side)` | Position the camera behind a pivot with a sideways offset. Angles are in radians. The map clips the offset against obstacles. |
+| `camera.lookAt(x, y, z, weight)` | After `camera.set`, turn toward a point. A weight of 1 looks directly at it. |
+| `scene.actor(a, b, weight)` | Draw a player interpolated between two poses of that player. Use the same pose twice for a fixed position. Up to 16 distinct players can be drawn. |
+| `scene.shots(frame, tick)` | Draw the displayed actors' shot effects from a snapshot at a fractional tick. |
+| `scene.hidePlayers()` | Hide live players and their projectiles. |
+| `input.lock()` | Suspend movement, aiming and weapon input. Server rules still control combat. |
+| `ui.hideHud()` | Hide the default HUD. World drawing remains available and `view.hudHidden` is true. |
+
 ### Local drawing
 
-The client accepts a bounded Luau subset with inline and named local callbacks, local declarations and assignment, field access, arithmetic, concatenation, comparisons, boolean operators, conditionals, returns and `math.min/max/clamp/floor/ceil/abs`. Use short unescaped strings. Loops, arbitrary function calls and engine access are unavailable. Client and shared files together have a source limit of 16 KiB and 4,096 tokens.
+The client accepts a bounded Luau subset with inline and named local callbacks, local declarations and assignment, field access, arithmetic, concatenation, comparisons, boolean operators, conditionals, bounded `ipairs` loops and returns. Math functions include `math.min/max/clamp/floor/ceil/abs/sin/cos`, `math.lerp(a,b,t)`, `math.lerpAngle(a,b,t)` and `math.smoothstep(low,high,x)`. Use short unescaped strings. Arbitrary function calls and direct engine access are unavailable. Client and shared files together have a source limit of 16 KiB and 4,096 tokens.
 
 `view.target` contains the focused entity's components, `id` and horizontal `distance`, or nil. The local player also has `view.data`, `view.items`, `view.saved`, `view.now`, `view.width` and `view.height`. Drawing uses pixel coordinates from the top left and RGB or RGBA hex colors. Up to 64 calls can draw per frame with `draw.text(x,y,text,size,color)`, `draw.rect(x,y,width,height,color)`, `draw.line(x1,y1,x2,y2,color)` and `draw.circle(x,y,radius,color)`.
 
@@ -296,7 +316,7 @@ end)
 | `hold_respawn`, `reset`, `yaw` | Suspend automatic respawn, reset health and position at a named location, or specify camera yaw in radians for the reset. |
 | `targets`, `fire_zone` | An array of player IDs eligible for weapon hits. Set `targets` on both players for projectile lag compensation. An optional zone ID restricts shot origins. |
 | `color`, `prefix`, `suffix`, `occlude` | Hex color for armbands and nameplate, text before and after the name, and whether to hide obstructed nameplates. |
-| `view` | A flat table sent to this player as `view.data` for the current step. Uses the same limits as component fields. |
+| `view` | A flat table of up to 16 fields sent to this player as `view.data` for the current step. Values use the same limits as component fields. |
 | `notice` | Show a message up to 140 bytes. |
 
 ### Events and subjects
