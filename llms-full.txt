@@ -586,7 +586,40 @@ ecs.on("Fired", {"Recoil"}, function(tool)
 end)
 ```
 
-A world can add and remove an `Optic` component, handle secondary input and write `Camera` while aiming. Include `Optic` in `persist` to remember the choice. For distinct entities, `ecs.spawn("scope")` creates a world entity from a registered prefab. `scope:attach(tool,"Rail")` stores a `Parent` link. Resolve it with `scope:parent()` and use `tool:anchor("Rail")` for a point with optional `forward` along aim and world-axis `x,y,z` offsets. The world controls compatibility, positioning, removal and cleanup.
+Add `Model = {id = "scope"}` to a scene entity to draw the model. Use `Position` for a world-space root or parent it to another model or a held tool. The child inherits its parent's motion. Removing `Model` hides the mesh while keeping the entity alive.
+
+```luau
+ecs.prefab("scope", {Model = {id = "scope"}, Scope = {zoom = 2.5}})
+
+ecs.on("Equipped", {"Rail", "Optic"}, function(tool)
+    local scope = ecs.spawn("scope")
+    scope:attach(tool, "Rail", {y = 0.204, z = -0.046})
+    tool:set("Mounted", {entity = scope.id})
+end)
+```
+
+`child:attach(parent, anchor, offset)` writes `Parent`. Resolve the parent with `child:parent()`. An optional anchor selects a named part group on a held tool, falling back to its origin. The optional local offset accepts `x, y, z` and `pitch, yaw, roll` in radians. For gameplay queries, `tool:anchor("Rail")` computes a point from the Rail component's `forward` along aim and world-axis `x,y,z` offsets.
+
+The world controls when to spawn, hide and despawn children. Shooter persists the `Optic` choice on the item, reads zoom from the scope, and despawns the child on stow, unequip or loss of its parent.
+
+### Held item animation
+
+Declare named clips in the `animations` prefab option. Each track targets a model part's `anchor`. For example, the following option rotates all parts named `dial` together.
+
+```luau
+animations = {
+    turn = {dial = {
+        {0, 0,0,0, 0,0,0, 1},
+        {1, 0,0,0, 0,0,1.57, 1},
+    }},
+}
+```
+
+Start playback with `tool:set("Animation", {clip="turn", start=tick, finish=tick+30})` using absolute simulation ticks. Removing the component restores the resting pose. The world decides what happens when the action finishes or is interrupted.
+
+Each key is `{time, x,y,z, pitch,yaw,roll, weight}`. Time increases from 0 to 1. Positions are local offsets in metres and rotations are radians. A part is visible at weights of 0.5 or higher. For shoulder poses, `grip` sets the held transform in actor space, `support` sets the free hand's position in tool space, and `torso` sets body yaw. Their weights blend from the normal pose (0) to the keyed pose (1).
+
+Each item supports up to eight clips, 16 tracks per clip and 128 keys total, with at least two keys per track. Clip duration is 1–3600 ticks.
 
 ### Tool effects
 
