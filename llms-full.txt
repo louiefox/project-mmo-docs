@@ -36,7 +36,7 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
 | `engine_version` | Integer `1` |
 | `entry_map` | Map ID only. The host automatically fetches `maps/harbor.json` in this example. |
 | `max_players` | Integer 1–16 |
-| `files` | Optional array of up to 96 unique, case-sensitive paths. Exclude the manifest, maps and documentation. |
+| `files` | Optional array of up to 128 unique, case-sensitive paths. Exclude the manifest, maps and documentation. |
 
 **Allowed paths** are exactly the following. Each `<id>` is 1–64 ASCII letters, digits, underscores or hyphens. A file's ID is the filename without the extension. Use that ID to link definitions. Avoid nested folders.
 
@@ -784,7 +784,7 @@ end)
 | Setting | Rules |
 | --- | --- |
 | `starter` | Up to 64 placements. Use `kind` item ID and `slot` matching its equipment slot, `pockets` or `pack`. Grid `x` and `y` default to zero, `rotated` to false. Items must fit without overlap. |
-| `layout` | Optional. Pockets default 4×1, max 4×4. Loot defaults 4×3, max 4×3. Pack width defaults 6, range 1–6. All dimensions are positive integers. |
+| `layout` | Optional. Pockets default 4×1, max 4×4. Loot defaults 4×3, max 4×3. Pack width defaults 6, range 1–8. All dimensions are positive integers. |
 | `layout.slots` | Up to nine unique IDs. Defaults are `helmet`, `chestplate`, `leggings`, `boots`, `shoulders`, `cloak`, `backpack`, `gloves`, `main`. Reserve `pack`, `pockets` and `loot` for grids. |
 | `layout.labels` | Optional map of slot IDs to display names up to 24 bytes |
 | `pack_rows` | Item field required for backpacks only. Use 1 through 7 minus pocket height. Equip a backpack for pack space. |
@@ -938,6 +938,8 @@ The host can refresh an active world from a new default-branch commit. Preserve 
 
 The host preserves player progress and shared world values across compatible updates. The Luau runtime, temporary state, timers and custom HUD are recreated. Avoid depending on `Join` alone to rebuild transient state after a live update. When a refresh fails, the previous revision stays active.
 
+When a new world engine build is published, hosted sessions automatically reconnect players after pending transfers and saves finish. Players may see “World updating. Reconnecting...” during the handoff.
+
 ### Diagnostics
 
 In the game, open **World diagnostic** or **Game menu → Last world report** when available. Select **Copy report for agent** and send the complete report with the change you intended. It can include the repository, revision, failed phase, filename and error details.
@@ -946,7 +948,7 @@ In the game, open **World diagnostic** or **Game menu → Last world report** wh
 | --- | --- |
 | Resolve default branch | Public access, exact repository URL and a commit on the default branch |
 | Download or parse | Root folder, filename case, missing files, byte limits, JSON syntax and unknown fields |
-| Validate world.json | Engine version, IDs, supported paths, duplicates and map excluded from `files` |
+| Validate world.json | Engine version, IDs, file count, supported paths, duplicates and map excluded from `files` |
 | Validate package | Missing model or other referenced ID, inaccessible spawn, invalid dimensions, incorrect inventory layout or missing Luau return function |
 | Apply update | Capacity, active inventories, occupied vehicles, script state and new collisions |
 | Script disabled during an event | Fix the reported script and publish a corrected revision. A nil lookup, wrong return type or exceeded budget can disable all scripts. |
