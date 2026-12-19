@@ -1,5 +1,6 @@
 import { readFileSync, mkdirSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { scripting } from './scripting.mjs';
 import { marked } from 'marked';
 import hljs from 'highlight.js/lib/core';
 import json from 'highlight.js/lib/languages/json';
@@ -21,7 +22,9 @@ const output = process.argv[2] || 'dist';
 mkdirSync(output, { recursive: true });
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const slug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, '');
-const sections = read('llms-full.txt').trim().split(/^## /m);
+const guide = read('llms-full.txt') + scripting(output);
+writeFileSync(join(output, 'llms-full.txt'), guide);
+const sections = guide.trim().split(/^## /m);
 const [title, ...summary] = sections.shift().split('\n');
 let navigation = '';
 let article = '';
@@ -48,6 +51,6 @@ const page = read('template.html')
   .replace('<!-- navigation -->', () => navigation)
   .replace('<!-- article -->', () => article);
 writeFileSync(join(output, 'index.html'), page);
-for (const file of ['llms-full.txt', 'style.css', 'docs.js']) {
+for (const file of ['style.css', 'docs.js']) {
   copyFileSync(new URL(file, import.meta.url), join(output, file));
 }
