@@ -268,7 +268,7 @@
     "player:heal": "amount",
     "player:damage": "amount source? kind?",
     "player:timer": "name seconds",
-    "player:freeze": "enabled?",
+    "player:freeze": "enabled? freezeRotation?",
     "player:teleport": "position yaw?",
     "player:spawnActor": "kind x z follow",
     "player:summon": "kind x z follow",

@@ -1115,11 +1115,11 @@
     "body": "player:exitVehicle()$0",
     "description": "Server • player:exitVehicle()"
   },
-  "Server • player:freeze(enabled?)": {
+  "Server • player:freeze(enabled?, freezeRotation?)": {
     "scope": "luau,lua",
     "prefix": "player:freeze",
-    "body": "player:freeze(${1:enabled})$0",
-    "description": "Server • player:freeze(enabled?)"
+    "body": "player:freeze(${1:enabled}, ${2:freezeRotation})$0",
+    "description": "Server • player:freeze(enabled?, freezeRotation?)"
   },
   "Server • player:giveItem(kind, equip?)": {
     "scope": "luau,lua",
