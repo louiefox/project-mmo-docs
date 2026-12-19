@@ -10,7 +10,7 @@ A world is a standalone repository. You can author it with a text editor alone. 
 
 1. Choose the first thing players see and do. Pick a short map ID such as `harbor`.
 2. Put `world.json` at the repository root. Its `entry_map` selects one file at `maps/<id>.json`. These two files are enough for a walkable world.
-3. Place spawns, landmarks and interaction zones on the X/Z plane. Add definitions for the features you use. List each additional runtime file once in `files`.
+3. Place spawns, landmarks and trigger entities on the X/Z plane. Add definitions for the features you use. List each additional runtime file once in `files`.
 4. Register systems and key listeners in `scripts/server/`. Draw local UI in `scripts/client/`. Put common values in `scripts/shared/`. Use `scripts/entities/` for prefabs and `scripts/systems/` for shared server behavior. All script folders are optional.
 5. When the owner is ready to publish, put the files on the default branch of a public GitHub repository. See [Publish and enter](#publish-and-enter).
 
@@ -42,9 +42,9 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
 
 | Purpose | Paths |
 | --- | --- |
-| Settings | `player.json`, `hud.json`, `inventory.json` |
-| Gameplay | `items/<id>.json`, `mobs/<id>.json` |
-| Visuals | `models/<id>.json`, `prefabs/<id>.json`, `materials.json` |
+| Settings | `player.json`, `player_hitboxes.json`, `hud.json`, `inventory.json` |
+| Gameplay | `items/<id>.json`, `rigs/<id>.json`, `loadouts/<id>.json`, `loot/<id>.json` |
+| Visuals | `models/<id>.json`, `prefabs/<id>.json`, `materials.json`, `cloth_materials.json`, `icons/<id>.svg` |
 | Ground vehicles and flight | `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
 | Sound | `audio/<id>.wav` |
 | Scripts | `scripts/entities/<id>.luau`, `scripts/systems/<id>.luau`, `scripts/server/<id>.luau`, `scripts/client/<id>.luau`, `scripts/shared/<id>.luau` |
@@ -85,13 +85,13 @@ In `scripts/server/`, register listeners with `hook.Add(event, id, callback)`. A
 | `Step` | `tick, players, world` | After movement and before combat. See [Simulation hooks](#simulation-hooks). |
 | `WeaponHit` | `tick, attackerId, victim, part, damage, item, distance` | Before a cast or sweep damages a player or humanoid. Return an integer 0–255 to override damage. |
 | `LethalHit` | `tick, ownerId, victimId` | Immediately after a lethal player weapon hit |
-| `Update` | `dt` | After combat and before ECS systems, with elapsed simulation seconds |
+| `Update` | `dt` | Before ECS systems and tool combat, with elapsed simulation seconds |
 | Player events | `player, subject` | After ECS systems. See [Events and subjects](#events-and-subjects). |
 | `Input` | `player, key, entity` | After player events, for validated presses of bound keys. Global keys pass nil for the entity. |
 | `MenuAction` | `player, action` | A client requests an action by ID. Check the ID, inventory and all gameplay conditions in the server listener. |
 | `TriggerEnter`, `TriggerStay`, `TriggerLeave` | `triggerId, other` | After ECS systems and queued player actions. See [Trigger volumes](#trigger-volumes). |
 
-Listeners run in registration order. Reusing an ID replaces that listener in place. Use `hook.Remove(event, id)` to unsubscribe. Removals take effect immediately and new callbacks start on the next dispatch. A non-nil return, including false, stops the remaining listeners for that event. `hook.Run("Harvested", player)` dispatches a custom event and returns the first non-nil result. Only the engine can dispatch built-in events.
+Listeners run in registration order. Reusing an ID replaces that listener in place. Use `hook.Remove(event, id)` to unsubscribe. Removals take effect immediately and new callbacks start on the next dispatch. Outside `Step`, a non-nil return, including false, stops the remaining listeners for that event. `hook.Run("Harvested", player)` dispatches a custom event and returns the first non-nil result. Only the engine can dispatch built-in events.
 
 Event names and listener IDs are case-sensitive strings of 1–64 bytes. The server supports 128 listeners, eight arguments per custom event and eight levels of nested dispatch. Player methods are available for the duration of the callback, including nested custom events.
 
@@ -124,11 +124,21 @@ ecs.system({"Lamp", "Burning"}, function(lamp, dt)
 end, 0.25)
 ```
 
-Each script entity has a stable `id`. Use `ecs.find(id)`, `ecs.spawn(id)` and `entity:despawn()` inside callbacks. `ecs.query({"A","B"})` lists entities with both components, grouped by world entities, inventory items and moving projectiles. A system takes the same filter, a function receiving each match and elapsed simulation seconds, and an optional interval in seconds. It runs on the first step and defaults to every step. `ecs.now()` returns Unix seconds for catching up after idle time. During startup, `ecs.previousProp(id)` exposes a previous prop's model and optional deadline for migration.
+Use `ecs.find(id)`, `ecs.spawn(id, prefab, position)` and `entity:despawn()` inside server callbacks. A prefab and position are optional for plain props. Pass nil for an auto-generated ID. A numeric player ID resolves to `player:<id>`. A negative number resolves to actor slot `-1-id`. Keep IDs across callbacks and look entities up again before use.
 
-`entity:add` and `entity:set` create or replace a component. `entity:get` reads a copy. Write changes back with `set`. Ordinary world entities persist with world storage and are visible to clients. [Tool entities](#tool-entities) and moving projectiles have separate lifetimes and visibility. Each world supports 64 script entities and 24 systems. Each entity has up to 12 components totaling 2 KiB. Each component has up to 12 named fields containing booleans, numbers up to 10¹² in magnitude or strings up to 128 bytes. Entity IDs, component names and field names follow the manifest ID rules.
+`ecs.query({"A","B"}, {any={"C","D"}, exclude={"Dead"}})` requires A and B, at least one of C or D and no Dead component. The options are optional. Queries include props, native actors, players, vehicles, items and flying projectiles. `ecs.system(names, fn, interval)` calls `fn(entity, elapsedSeconds)` on the first step and then at the requested interval, defaulting to every step. `ecs.now()` returns Unix seconds. During startup, `ecs.previousProp(id)` exposes a previous prop's model and optional deadline.
+
+`ecs.nearby(point, radius, names)` returns positioned matches in distance order, with ties sorted by ID. `ecs.nearest` returns the first or nil. A point with `x,z` uses ground distance. Include `y` for 3D distance. Radius is 0 to 1,000. `world.getLocation(id)` reads a named map location. `world.randomWalkablePoint(point, radius)` looks for a reachable placement within 300 units.
+
+Use `entity:player()` for the associated player in the current callback, `entity:setOwner(other)` and `entity:ownerEntity()` for ownership, and `entity:parent()` and `entity:children()` for attachments. `entity:attach(parent, anchor, {cascade=true})` marks a child for cleanup when its parent disappears. Use `ecs.on("ComponentChanged", {"Crop"}, function(entity, name, before) ... end)` for script component writes. `ComponentAdded` and `ComponentRemoved` have the same signature. Filters see the resulting components. `Despawned` runs before explicit destruction.
+
+`entity:add` and `entity:set` create or replace a component. `entity:get` reads a copy. Write changes back with `set`. Ordinary world entities persist with world storage and are visible to clients. [Tool entities](#tool-entities) and moving projectiles have separate lifetimes and visibility. Each world supports 128 script entities including map triggers and 24 systems. Each entity has up to 12 components totaling 2 KiB. Each component has up to 12 named fields containing booleans, numbers up to 10¹² in magnitude or strings up to 128 bytes. Entity IDs, component names and field names follow the manifest ID rules.
 
 `Position` uses map coordinates `x`, `z`, optional elevation `y` and optional `yaw` in radians. Omitting `y` places the entity on the terrain. An explicit `y` sets the absolute elevation. Yaw defaults to zero. `Model.id` selects the visual. `Bounds` defines a nonblocking box extending up from the entity's position, with `width`, `depth` and `height` from 0.01 to 16. It supports targeting and detection by triggers.
+
+Add `Solid` to a prop with `Position` and `Bounds` to enable collision on the next physics step. `world.objects(prefab)` lists map placements, optionally filtered, with `id, prefab, x, y, z, yaw` and optional one-based `body` index. `world.body(index)` returns a motion snapshot with `x,y,z,vx,vy,vz` and methods `:impulse(x,y,z)`, `:force(x,y,z)` for one simulation step, `:setVelocity(x,y,z)` and `:reset()`. `Collision(a,b)` reports first contact between body indices. Zero denotes other geometry.
+
+`world.raycast(from, to)` checks terrain, static cover, roofs and physics obstacles along a segment. It returns nil or `x,y,z,distance` with an optional `target`. Use proximity queries for characters. `world.overlapBox(position, triggerFields)` returns overlapping IDs. `Impact(hit)` reports projectile termination with `id, source, item, target, x, y, z`.
 
 ### Trigger volumes
 
@@ -151,7 +161,7 @@ end)
 
 Use `ecs.find(triggerId)` to get a spawned trigger. Set its `Position` to move or rotate it, replace `Trigger` to resize it, remove either component to disable it, or despawn the entity. A trigger needs no model or bounds and ignores its own bounds.
 
-For a fixed goal, omit the spawn hook and define the same ID in the map's `triggers` dictionary. Map and entity triggers must have distinct IDs.
+A map `triggers` entry creates the same kind of entity before `Start`. Its components are rebuilt from map data when the world loads. Choose IDs distinct from saved entities. Use `entity:contains({x=x,y=y,z=z})` or `player:inside(triggerId)` for a point check. Use the hooks for shape overlaps.
 
 ```json
 {
@@ -163,7 +173,7 @@ For a fixed goal, omit the spawn hook and define the same ID in the map's `trigg
 
 Both forms use the box center, full dimensions in XYZ order (0.01–300 each), and optional `yaw` in radians. Keep X and Z inside the field and Y within ±1000. Set `kind` to filter by one of the types below. A `prefab` filter selects only matching rigid bodies. Omit both filters to detect all supported types.
 
-`other` is a snapshot with `kind`, `id`, `x`, `y` and `z`. Player methods are available in player callbacks only.
+`other` is a snapshot with `kind`, `id`, `x`, `y` and `z`. `other:entity()` resolves a current entity when available. `other:player()` resolves a player or vehicle pilot and can return nil, especially on leave.
 
 | `other.kind` | Identity and behavior |
 | --- | --- |
@@ -177,7 +187,7 @@ Both forms use the box center, full dimensions in XYZ order (0.01–300 each), a
 
 ### Player input
 
-`input.bind(key, reach)` registers an on-foot key press during script loading. Bind each key once, then share it across any number of `Input` listeners. A positive reach up to 8 sends the entity under the center of the camera to the callback. Omitting reach makes it global. The server checks the player, distance, facing, obstructions and target revision. Supported keys are `1234567890BCEFGHIJKLNOPRTUXYZ`. The host accepts up to five presses per second per player.
+`input.bind(key, reach)` registers an on-foot key press during script loading. Bind each key once, then share it across any number of `Input` listeners. A positive reach up to 8 sends the entity under the center of the camera to the callback. Omitting reach makes it global. The server checks the player, distance, facing, obstructions and target revision. Supported keys are `1234567890BCEFGHIJKLNOPQRTUXYZ`. The host accepts up to five presses per second per player.
 
 In player and input hooks, `player` includes `id`, `name`, `hp`, `x`, `y`, `z`, `level`, `seated`, `tick` and `seconds`. Use `player:count(item)`, `player:read(key)`, `player:save(key, integer)` and `player:notice(message)`. Saved values appear in `view.saved` on this player’s client. `player:exchange({wood = 2}, {torch = 1})` takes unequipped ingredients and stores all outputs together. It returns false and reports a failed exchange. Use an empty table for either side.
 
@@ -198,6 +208,10 @@ In `scripts/client/`, register callbacks with `hook.Add(event, id, callback)`. T
 | `DrawWorld` | `entity` | Draw a camera-facing panel on a nearby entity with a `Position` component. |
 
 Drawing and updates continue while driving and while receiving per-player data during respawn. Gameplay key listeners run on foot. Opening a menu, entering chat or losing focus releases held keys. Input listeners can observe letters, digits, arrows, Shift and Space. Server input bindings still process gameplay independently.
+
+`view.player` exposes `id, name, x, y, z, vx, vy, vz, hp, maxHp, seated, vehicle` from the local snapshot. `camera.project(x,y,z)` returns screen coordinates and `visible`. Use `input.bind("inspect","Mouse2")` and `Action(name, pressed)` for local bindings. Mouse buttons are `Mouse1` to `Mouse3`. `audio.play("clip")` plays a listed sound locally, at most once per 80 ms.
+
+During `Render`, call `scene.model(id, model, x, y, z, yaw)` each frame to place up to 16 local models of up to 64 parts. `scene.burst(x,y,z,color)` creates a short particle effect. `ui.hide("pack")` hides a HUD element for the frame. Other names include `voice`, `progress`, `interaction`, `flight` and `quests`.
 
 The following listeners share a timer. The reticle keeps drawing even when the prompt listener returns early.
 
@@ -235,7 +249,7 @@ Use `hook.Run("LampChanged", value)` to dispatch a custom event with up to eight
 
 `Snapshot` supplies a read-only frame. `frame.tick` uses 60 ticks per second. Iterate `for _, player in ipairs(frame.players) do` or look up `scene.player(frame, id)`, which returns nil for an absent player. Player fields are `id`, `name`, `color`, `x`, `y`, `z`, `yaw`, `pitch` and `hp`. Health follows the world's visibility settings.
 
-Client scripts can keep frames, player poses, strings, numbers and booleans in a list declared with `local samples = {}`. Use `table.insert(samples, value)`, `table.remove(samples, index)`, `table.clear(samples)`, `#samples`, `samples[index]` and `ipairs(samples)`. Indices start at 1. Each list holds up to 96 entries and ignores further inserts until space is available.
+Client scripts can keep frames, player poses, strings, numbers, booleans and flat records of up to 48 primitive fields in a list declared with `local samples = {}`. Use `table.insert(samples, value)`, `table.remove(samples, index)`, `table.clear(samples)`, `#samples`, `samples[index]` and `ipairs(samples)`. Indices start at 1. Each list holds up to 96 entries and ignores further inserts until space is available.
 
 These calls apply for one `Render` callback cycle. Omitting them on the next frame restores normal rendering and controls.
 
@@ -251,7 +265,9 @@ These calls apply for one `Render` callback cycle. Omitting them on the next fra
 
 ### Local drawing
 
-The client accepts a bounded Luau subset with inline and named local callbacks, local declarations and assignment, field access, arithmetic, concatenation, comparisons, boolean operators, conditionals, bounded `ipairs` loops and returns. Math functions include `math.min/max/clamp/floor/ceil/abs/sin/cos`, `math.lerp(a,b,t)`, `math.lerpAngle(a,b,t)` and `math.smoothstep(low,high,x)`. Use short unescaped strings. Arbitrary function calls and direct engine access are unavailable. Client and shared files together have a source limit of 16 KiB and 4,096 tokens.
+The client accepts a bounded Luau subset with inline and named local callbacks, local declarations and assignment, local helper calls (eight arguments and eight nested calls), record literals, indexing, field access, arithmetic, concatenation, comparisons, boolean operators, conditionals, bounded `ipairs` loops and returns. Math functions include `math.min/max/clamp/floor/ceil/abs/sin/cos`, `math.lerp(a,b,t)`, `math.lerpAngle(a,b,t)` and `math.smoothstep(low,high,x)`. Use short unescaped strings. Arbitrary function calls and direct engine access are unavailable. Client and shared files together have a source limit of 32 KiB and 8,192 tokens.
+
+On the client, `ecs.find(id)` looks up a replicated entity, map placement, portal, visible actor or active tool. Use `for _, e in ipairs(ecs.query({"Position","Trigger"})) do ... end` to enumerate trigger entities.
 
 `view.target` contains the focused entity's components, `id` and horizontal `distance`, or nil. The local player also has `view.data`, `view.items`, `view.saved`, `view.now`, `view.width` and `view.height`. Drawing uses pixel coordinates from the top left and RGB or RGBA hex colors. Up to 64 calls can draw per frame with `draw.text(x,y,text,size,color)`, `draw.rect(x,y,width,height,color)`, `draw.line(x1,y1,x2,y2,color)` and `draw.circle(x,y,radius,color)`.
 
@@ -280,7 +296,11 @@ hook.Add("Click", "Ledger.click", function(menu, button)
 end)
 ```
 
-`draw.button(id, x, y, width, height, label, fill, textColor, enabled)` draws up to 24 buttons per menu. Use unique IDs. Each click can send one literal action ID with `ui.send`. The server accepts these requests from living players on foot with inventory closed. They share the key press rate limit. A request does not prove that a menu was open. Keep exchanges and permission checks in `MenuAction`.
+Use `draw.button(id, x, y, width, height, label, fill, textColor, enabled)` for clickable menu buttons. `draw.imageButton`, `draw.slider` and `draw.textInput` take the same first five arguments followed by an icon ID, initial fraction or initial text. Use unique widget IDs. Read `view.values[id]` or handle `Change(menu, id, value)` and `Scroll(menu, direction)`.
+
+Each click can send one action. `ui.send("buy")` raises `MenuAction(player, action)`. `ui.send("buy", {count=2})` raises `Request(player, action, data)`. Requests share the key rate limit and require a living player on foot with inventory closed. Validate the action, fields, permissions, proximity and cost on the server. A request does not prove the menu was open.
+
+`player:send(name, data)` and `world.send(name, data)` deliver `Message(name, data)` to one client or all available clients. Use flat tables with up to 12 component-style fields in either direction. Clients deduplicate messages by sequence number. The last 16 messages remain in snapshots for up to two seconds. Use `Step` data for state that clients must recover.
 
 ### World-space panels
 
@@ -299,12 +319,12 @@ The callback receives the entity's components, `id` and horizontal `distance`. T
 
 ### Simulation hooks
 
-`Step` receives the simulation tick, an array of players and a snapshot of the world's saved integers. Each player has `id`, `x`, `y`, `z`, `hp`, `seated`, `can_respawn` and a `zones` table keyed by zone ID. These snapshots support the output fields below. Use player events for inventory and ECS operations. Returning true from `Step` prevents incompatible live updates while a match is active. Returning true from `LethalHit` clears all projectile targets immediately.
+`Step(tick, players, world)` receives the simulation tick, player snapshots and a snapshot of saved world integers. Use `player:entity()` for the associated ECS entity. All Step listeners run. A true return from any listener prevents incompatible live updates. A listener error blocks firing, vehicle access, travel and trade for that step. Their `view` fields merge in registration order and later writes win. Returning true from `LethalHit` clears projectile targets immediately.
 
 ```luau
 hook.Add("Step", "Camp.visitors", function(tick, players, world)
     for _, player in ipairs(players) do
-        if player.zones.camp then
+        if player:inside("camp") then
             player.view = {hunts = world.hunted or 0}
         end
     end
@@ -314,9 +334,11 @@ end)
 | Player field | Effect |
 | --- | --- |
 | `hold_respawn`, `reset`, `yaw` | Suspend automatic respawn, reset health and position at a named location, or specify camera yaw in radians for the reset. |
-| `targets`, `fire_zone` | An array of player IDs eligible for weapon hits. Set `targets` on both players for projectile lag compensation. An optional zone ID restricts shot origins. |
+| `targets`, `fire_trigger` | Set an array of player IDs eligible for weapon hits or call `player:selectTargets(players, function(other, self) return other.hp > 0 end)`. Configure both sides for lag compensation. An optional trigger ID restricts shot origins. |
+| `speed_scale`, `gravity_scale`, `jump_scale` | Multipliers from 0 to 4, default 1. |
+| `movement_locked`, `can_board`, `can_drive` | Freeze movement or control vehicle access. |
 | `color`, `prefix`, `suffix`, `occlude` | Hex color for armbands and nameplate, text before and after the name, and whether to hide obstructed nameplates. |
-| `view` | A flat table of up to 16 fields sent to this player as `view.data` for the current step. Values use the same limits as component fields. |
+| `view` | A flat table of up to 48 fields sent to this player as `view.data` for the current step. `player:publish(key, value)` adds a field. Values use the same limits as component fields. |
 | `notice` | Show a message up to 140 bytes. |
 
 ### Events and subjects
@@ -325,19 +347,24 @@ The subject is a string. An empty subject is `""`.
 
 | Event | Subject and trigger |
 | --- | --- |
-| `Join` | Empty. Player joins or their profile is restored. Make setup safe to repeat. |
+| `Join` | Empty. Player joins. |
+| `ProfileReady` | Empty. Stored player profile has been restored. |
 | `Tick` | Empty. Normally once per second **per player**. Use `player.seconds` for elapsed time. |
 | `Death` | Empty. Player HP reaches zero. |
 | `Respawn` | Empty. Player returns to life. |
-| `ZoneEnter` | Zone ID. Living player enters inclusive bounds, including spawning inside. |
-| `ZoneLeave` | Zone ID. Player exits or dies while inside. |
+| `VehicleEnter`, `VehicleExit` | Vehicle ID. Look up `ecs.find("vehicle:" .. id)`. |
+| `ItemAcquired`, `ItemRemoved`, `ItemLooted`, `ItemDropped` | Item kind for each affected instance. Specific loot and drop notifications can accompany the general event. |
+| `TradeCompleted` | Completed trade operation. |
+| `EquipmentChanged` | Equipped items or active tool changed. |
 | `Timer` | Timer ID. A one-shot timer for this player expires. |
 | `Talk` | NPC ID. Accepted in-range interaction, limited to once per second per player. |
 | `Attack` | Equipped item kind, once per launched cast or sweep batch, even if it misses. |
 | `Kill` | Mob definition ID, such as `boar`. Sent to the killer. |
 | `PlayerKill` | Victim's numeric player ID as decimal text. Sent to the shooter on a lethal PvP shot. |
 
-There is no generic disconnect, chat, collision, item pickup, dialogue choice or vehicle callback. Use zones, timers and the available player fields for interactions.
+`Leave(id, name)` runs on disconnect. Remove session state keyed by player ID here. `Damaged(player, kind, details)` includes `details.source` and `details.amount`. Use `player:damage(amount, source, kind)` or `entity:damage(amount, source, kind)` for scripted damage, optionally supplying the source entity and a damage type ID. Actors and vehicles with health support `ecs.on("Damaged", names, function(entity, source, amount) ... end)`. `player:push(x,y,z)` sets on-foot velocity with each component between -60 and 60.
+
+Player and vehicle entities support server-only components for the session or vehicle lifetime (24 components, 4 KiB). Read `Position` and `Velocity` on both. `Vehicle` includes `id, kind, pilot, pitch, roll, vx, vy, vz` and optional `vacant_seconds`. Set `Boarding` with `locked=true` or a numeric `player` allowlist entry. Keep team membership in custom components or Luau tables. Use `selectTargets` for players and `actor:setTargets(entities)` for actors.
 
 ### Player and world
 
@@ -352,7 +379,7 @@ Use these methods inside player events and `Input` listeners. ECS methods are al
 | `player:summon(kind, x, z, follow)` | Spawn a mob at a clear location. Returns its numeric slot or nil. A true final argument makes the mob follow this player. |
 | `player:order(slot, order)` | Change an existing mob's behavior to `follow`, `passive`, `aggressive`, `retaliate` or `reset`. |
 
-The engine assigns initial slots from zero in sorted mob ID order, then placement order. Summons append slots and become available after the simulation system completes. Slots can change on reload.
+Slots start at zero and can be reused or change on reload. Use `player:spawnActor(kind,x,z,follow)` for an entity handle.
 
 ### State and runtime limits
 
@@ -360,17 +387,21 @@ The engine assigns initial slots from zero in sorted mob ID order, then placemen
 | --- | --- |
 | `player:save` | 32 keys per player in this world. Guests have session-only progress. Durable profile saves require a signed-in player and available storage. |
 | `ecs.save` | 128 keys shared by everyone in this world. Persisted when the host has world storage. |
-| Timers | 8 pending IDs per player. Removed when fired. Session-local. No cancel action. |
+| Timers | 8 pending IDs per player. `player:timer` returns success and `player:cancelTimer(id)` cancels. Timers end on disconnect. |
 
-State keys and timer IDs follow the manifest ID rules. State values are signed 32-bit integers, from −2,147,483,648 to 2,147,483,647. Existing keys can be overwritten at the cap. There is no delete action. Reuse a bounded set of names. A `Tick` that increments a world counter will count players as well as seconds.
+State keys and player timer IDs follow the manifest ID rules. Saved integers are signed 32-bit values. `ecs.save` and `player:save` allow overwrites at capacity. Use `ecs.delete(key)` or `player:delete(key)` to free a key.
 
-**Sandbox.** Server globals are `shared`, `hook`, `ecs`, `input`, `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select` and `HZ`. Server scripts also have [`landscape`](#walkable-terrain) for height queries and startup placement. There is no `require`, `print`, `task`, `game`, file access or HTTP. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. A runtime error disables scripting for the entire loaded world and clears queued events.
+`ecs.saveRecord(key, fields)` and `player:saveRecord(key, fields)` store up to 12 flat component-style fields and 512 JSON bytes per record. Use `loadRecord` to read and pass nil to `saveRecord` to delete. Limits are 128 world records and 16 per player. `ecs.migrate(version, fn)` and `player:migrate(version, fn)` call `fn(previousVersion)` only for a newer positive integer version. Returning false keeps the old `_schema` integer. Writes are not rolled back. Make migrations safe to retry.
 
-**Scheduling.** The simulation runs at 60 steps per second. The server handles up to eight queued events per step. Ordinary events drop when the queue reaches 64. Per-player ticks are only enqueued once per second when fewer than 32 events are waiting. Blocked or departed players can miss events. Keep handlers short and avoid relying on exact event counts.
+`world.after(id, seconds, fn)` and `world.every(id, seconds, fn)` schedule `fn(id)` in simulation time. Use `world.cancel(id)` to stop a timer. Use IDs up to 128 bytes. Reusing an ID replaces it. Times range from `1/HZ` to 86,400 seconds. Timers due in the same step run in ID order before `Update`. They reset when the script VM reloads.
+
+**Sandbox.** Server globals are `shared`, `world`, `inventory`, `loot`, `mobs`, `hook`, `ecs`, `input`, `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select` and `HZ`. Server scripts also have [`landscape`](#walkable-terrain) for height queries and startup placement. There is no `require`, `print`, `task`, `game`, file access or HTTP. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. Ordinary listener errors inside hosted callbacks are logged and dispatch continues. `world.log(message)` shares a budget of eight messages per simulation second. Fatal VM errors, invalid loadouts and errors in synchronous combat decisions can still disable scripting. During registration, `world.configure({listeners=128, systems=24, timers=64})` can lower those default limits.
+
+**Scheduling.** At 60 steps per second the server processes up to 32 queued player events and eight queued input requests per step. The player queue holds 512 events and prioritizes lifecycle and timer events. Ticks are enqueued once per second when fewer than 32 events are waiting. Keep handlers short. Events can drop under load.
 
 ## World setup
 
-### Map and zones
+### Map and triggers
 
 The entry map needs `field_limit` and `player_spawns`. Everything else below is optional. Coordinates use the X/Z ground plane with Y up. Use radians for rotations and yaw.
 
@@ -381,7 +412,7 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
   "ground_color": "60797a",
   "sky_color": "426584",
   "horizon_color": "ffd2ad",
-  "zones": {"pier": [-3, -8, 3, -2]},
+  "triggers": {"pier": {"position":[0,2,-5], "size":[6,4,6]}},
   "talk_range": 3,
   "npcs": [
     {"id": "keeper", "title": "Harbor keeper", "greeting": "Walk out to the pier.",
@@ -394,8 +425,7 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | --- | --- |
 | `field_limit` | 8–150. The square extends from minus this value to plus this value on each axis. |
 | `player_spawns` | 1–64 clear `[x,z]` pairs inside the field. Keep clear of walls, objects and parked vehicles. Space points at least one unit apart. |
-| `zones` | Up to 32 IDs mapped to `[minX,minZ,maxX,maxZ]` inside the field. Each minimum must be strictly below its maximum. Zones can overlap. |
-| `triggers` | Up to 32 named [trigger volumes](#trigger-volumes). Script-spawned triggers use the separate script entity limit. |
+| `triggers` | Up to 32 [trigger entities](#trigger-volumes). The position is the center. |
 | `ground_color`, `sky_color`, `horizon_color` | Six-digit RGB hex strings for the surface, zenith and horizon. |
 | `terrain` | Optional [grid of ground elevations](#walkable-terrain) across the field. |
 | `terrain_meshes` | Optional [solid triangles](#walkable-terrain) for cliffs, overhangs, caves and bridges. |
@@ -405,10 +435,10 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | `talk_range`, `npcs` | Interaction distance 0.1–10, default 3. Up to 32 NPCs. |
 | `portals` | Up to 8 fixed destination gates |
 | `mobs`, `vehicles` | Mob spawn dictionary and vehicle placement array |
-| `roofs` | Zone IDs mapped to roof heights from 0.1 to 100. Roofs affect shots, cameras, landing and portal placement. |
+| `roofs` | Independent solid surfaces such as `{"hall":{"bounds":[-3,-8,3,-2],"height":8}}`. Use minX, minZ, maxX, maxZ and a height from 0.1 to 100. |
 | `locations` | Up to 64 named `[x,z]` points clear of walls and objects for scripted resets |
 
-The host adds models, decoded sounds, movement and HUD settings. Keep these in their dedicated files. A zone has no automatic visual marker, so place a landmark where players should enter.
+The host adds models, decoded sounds, movement and HUD settings. Keep these in their dedicated files. A trigger has no automatic visual marker, so place a landmark where players should enter.
 
 ### Walkable terrain
 
@@ -578,7 +608,6 @@ List `player.json` to override any of these defaults. Times are in seconds.
 | `max_hp` | 100, integer 1–255 |
 | `regen_delay` | 4, range 0–300 |
 | `regen_per_second` | 5, integer 0–60 |
-| `respawn_seconds` | 1.5, range 0–300 |
 
 In `hud.json` use `progress`, `quests`, `flight`, `interaction` and `pack`. Each widget can set `offset` as two signed 16-bit pixel offsets, `label` up to 60 bytes, `color` and `hidden`. Use a client `Draw` listener for custom HUD elements.
 
@@ -592,7 +621,7 @@ In `hud.json` use `progress`, `quests`, `flight`, `interaction` and `pack`. Each
 
 ### NPCs and portals
 
-Each `npcs` entry needs a unique `id`, `title` up to 64 bytes, `greeting` up to 512 bytes, in-bounds `x` and `z`, and a skin `color`. Optional fields are `hood` and `beard` booleans, `hair` color, `outfit` model ID, `jaw` 0–2 and `style` 0–3. Use `replies` to map up to six button labels of at most 64 bytes to responses of at most 512 bytes.
+Each `npcs` entry needs a unique `id`, `title` up to 64 bytes, `greeting` up to 512 bytes, in-bounds `x` and `z`, and a skin `color`. Optional fields are `hood` and `beard` booleans, `hair` color, `outfit` model ID, `jaw` 0–2 and `style` 0–3. Use `replies` to map up to six button labels of at most 64 bytes to responses of at most 512 bytes. Register an actor prefab with the same ID for each NPC.
 
 A fixed portal is an entry in the map's `portals` array with a repository `url`, a `name` up to 64 bytes and `x`, `z` strictly inside the field. Replace the sample destination with an actual public world.
 
@@ -653,9 +682,9 @@ Each copy gets a stable entity ID and its own components. In a player event, use
 | `ToolInput` | While usable, includes `tick`, `primaryPressed`, `primaryHeld`, `primaryReleased`, `primaryTicks`, matching `secondary` fields and `reloadPressed`. Times use server ticks at 60 Hz. |
 | `Aim` | Latest shoulder origin `x,y,z`, unit direction `dx,dy,dz` and `yaw`. |
 
-`ecs.on(event, requiredComponents, callback)` runs every matching listener in registration order. Later listeners see earlier component changes. Use `entity:emit("Fired", damage)` for custom events. Built-in events include `Equipped`, `Unequipped`, `InputCancelled`, `PrimaryPressed`, `PrimaryReleased`, `SecondaryPressed`, `SecondaryReleased` and `ReloadPressed`. Left and right mouse buttons drive primary and secondary, and R requests reload unless the world binds it separately. Handle cancellation to clear temporary state such as zoom.
+`ecs.on(event, requiredComponents, callback)` runs every matching listener in registration order. Later listeners see earlier component changes. Use `entity:emit("Fired", damage)` for custom events. Built-in events include `Equipped`, `Unequipped`, `InputCancelled`, `PrimaryPressed`, `PrimaryReleased`, `SecondaryPressed`, `SecondaryReleased` `ActionPressed` and legacy `ReloadPressed`. Left and right mouse buttons drive primary and secondary, and the tool action key defaults to R. A global binding cannot reuse a tool action key. Handle cancellation to clear temporary state such as zoom.
 
-A prefab accepts up to 16 components totaling 4 KiB. Select component names in `persist` to save changes and removals with that particular item. Other changes are temporary. Use `replicate` to expose selected components of the active tool to its holder's client through `view.tool` and client `ecs.query`. For example, replicate `Magazine` to draw ammunition and `Camera` for `zoom` (1–20) and `sensitivity` (0.05–3).
+A prefab accepts up to 32 components totaling 4 KiB. Select component names in `persist` to save changes and removals with that particular item. Other changes are temporary. Use `replicate` to expose selected components of the active tool to its holder's client through `view.tool` and client `ecs.query`. For example, replicate `Magazine` to draw ammunition and `Camera` for `zoom` (1–20) and `sensitivity` (0.05–3).
 
 ### Shared behavior and attachments
 
@@ -774,130 +803,45 @@ List `audio/<id>.wav` clips in the manifest. Use nonempty 16-bit PCM WAV, mono o
 
 ### Mobs and spawning
 
-List `mobs/<id>.json` and `models/<model>.json`. Add a dictionary such as `"mobs":{"boar":[[6,-4],[-8,5]],"skeleton":[[10,10]]}` to the map. Each key is a mob definition ID and each pair is a home position. Keep placements clear of obstacles inside the field. Leave space below 48 total for scripted summons.
+Register actor prefabs in listed server scripts. Include any referenced models, rigs, loadouts and loot files in the manifest. Place actors in the map with `"mobs":{"boar":[[6,-4],[-8,5]]}`. Place up to 48 mobs and 32 NPCs. The combined limit including summons is 80 actors.
 
-Each definition requires `name` up to 80 bytes, a listed `model`, nonnegative `respawn_seconds`, positive `leash` and a `behavior` object. Optional `temperament` values are `passive`, `retaliate` and `aggressive`. Only the two behavior types below are supported. Treat their nested fields as required.
+```luau
+ecs.prefab("boar", {
+    Model = {id="boar"},
+    Nameplate = {text="Wild boar"},
+    Health = {max=60},
+    Movement = {speed=4.2, patrol=0.85, pause=2, leash=9},
+    Vision = {range=9},
+    Targeting = {mode="retaliate"},
+    MeleeAttack = {damage=10, reach=1.45, windup=0.5, cooldown=1.5},
+    ReturnDelay = {seconds=10},
+})
 
-#### Quadrupeds
-
-Use `behavior.max_hp` from 1 to 255. Omit top-level `health`. Patrol points are offsets relative to home. Use an empty path to disable patrol. Set positive chase speed, patrol speed, speed per missing leg and attack cooldown that rounds to at least one tick. All `loot` item IDs must fit together in the loot grid.
-
-Supply 1–32 hit sections with positive radii and part `head` or `body`, four leg positions, up to 16 leg heights, a positive leg radius, ordered fallen leg span and a positive integer head projectile multiplier. Keep the model and hit volumes aligned.
-
-```json
-{
-  "name": "Wild boar",
-  "model": "boar",
-  "respawn_seconds": 10,
-  "leash": 9,
-  "temperament": "retaliate",
-  "behavior": {
-    "type": "quadruped",
-    "max_hp": 60,
-    "chase_speed": 4.2,
-    "turn_rate": 15,
-    "speed_per_missing_leg": 0.65,
-    "patrol_speed": 0.85,
-    "patrol_path": [
-      [1.6, 0.8],
-      [-1.4, 1.3],
-      [-0.8, -1.2],
-      [1.2, -0.9]
-    ],
-    "patrol_pause_seconds": 2,
-    "patrol_stagger_ticks": 37,
-    "return_pause_seconds": 1,
-    "ranged_heal_delay_seconds": 4,
-    "reaction_seconds": 0.5,
-    "attack": {
-      "reach": 1.45,
-      "damage": 10,
-      "height": 0.76,
-      "height_loss_per_leg": 0.05,
-      "low_height": 0.44,
-      "low_damage": 8,
-      "cooldown_seconds": 1.5,
-      "strike_ticks": 20
-    },
-    "body": {
-      "standing_height": 0.55,
-      "fallen_height": 0.36,
-      "head_offset_y": 0.06,
-      "head_offset_z": -0.45,
-      "head_melee_multiplier": 1.5,
-      "head_projectile_multiplier": 2,
-      "sections": [
-        {
-          "part": "head",
-          "z": -0.7,
-          "y": 0.61,
-          "radius": 0.29
-        },
-        {
-          "part": "body",
-          "z": -0.23,
-          "y": 0.635,
-          "radius": 0.37
-        },
-        {
-          "part": "body",
-          "z": 0.23,
-          "y": 0.55,
-          "radius": 0.34
-        }
-      ],
-      "legs": [
-        [-0.21, -0.33],
-        [-0.21, 0.33],
-        [0.21, -0.33],
-        [0.21, 0.33]
-      ],
-      "leg_heights": [0.09, 0.22, 0.34],
-      "leg_radius": 0.105,
-      "low_sweep_height": 0.35,
-      "leg_sweep_radius": 0.1,
-      "fallen_leg_radius": 0.11,
-      "fallen_leg_span": [0.2, 0.49]
-    },
-    "corpse_seconds": 60,
-    "loot": []
-  }
-}
+ecs.on("Died", {"ReturnDelay"}, function(actor)
+    local id = actor.id
+    world.after(id, actor:get("ReturnDelay").seconds, function()
+        local dead = ecs.find(id)
+        if dead and dead:has("Dead") then dead:respawn() end
+    end)
+end)
 ```
 
-#### Bipeds
+`ReturnDelay` is a custom component read by this script. `actor:respawn()` restores a fallen actor at home immediately. `actor:despawn()` removes it. Player timing also belongs to scripts. With a `Death` listener, call `player:respawn()` to request a clear spawn or reset the player from `Step`. Without a listener, the next movement step can return a dead player unless `hold_respawn` is set.
 
-Optional top-level `health` is an integer 1–255. Omitting it uses the rig's breakable anatomy. Chase, limp and hop speeds must be positive. Use a `stop_fraction` of 0–1 and a windup that rounds to at least one tick.
-
-```json
-{
-  "name": "Skeleton",
-  "model": "skeleton",
-  "respawn_seconds": 10,
-  "leash": 7,
-  "temperament": "aggressive",
-  "behavior": {
-    "type": "biped",
-    "aggro_radius": 5,
-    "restore_seconds": 8,
-    "chase_speed": 3.35,
-    "limp_speed": 2.25,
-    "hop_speed": 1.45,
-    "stop_fraction": 0.86,
-    "windup_seconds": 0.25,
-    "punch_reach": 1,
-    "punch_damage": 12,
-    "punch_cooldown_ticks": 75,
-    "one_hand_cooldown_ticks": 90,
-    "bite_reach": 0.65,
-    "bite_damage": 7,
-    "bite_cooldown_ticks": 100,
-    "hit_tolerance": 0.12,
-    "max_target_height": 1.2,
-    "default_swing_height": 1.25
-  }
-}
+```luau
+hook.Add("Death", "Return.start", function(player)
+    if not player:timer("return", 1.5) then player:respawn() end
+end)
+hook.Add("Timer", "Return.finish", function(player, id)
+    if id == "return" then player:respawn() end
+end)
 ```
+
+`ecs.spawn(id, prefab, {x=x,z=z})` returns an entity on success. Read `Actor.kind`, `Actor.slot`, `Health.current`, `Health.max`, `Position`, `Home`, `Target` and `Dead` via `entity:get`. Use `ecs.on` with `Spawned`, `Interacted`, `Damaged` and `Died` to handle lifecycle events. `mobs.query(kind)`, `mobs.get(slot)` and `mobs.spawn(kind,x,z)` return slot wrappers or a list of them. Use `mob:asEntity()` to access the ECS API.
+
+Use `actor:moveTo(x,z)`, `:follow(entity)`, `:stop()`, `:patrol(points)`, `:lookAt(entity)`, `:canSee(entity)`, `:distanceTo(entity)`, `:attack(entity)`, `:equip(slot,kind)` and `:useTool(entity)`. `:setTargets(list)` restricts candidates to up to 96 native entity handles. Pass an empty list for none. Scripts decide which characters are eligible. `Inventory.loadout` selects a loadout and `Lootable.drops` selects a loot table.
+
+`Rig.id` selects a rig. `PartHit(hit)` can inspect `hit.components`, `hit.part`, `hit.damage` and `hit.projectile` and return fields such as `damage`, `mark` and `detach`. Use `:playAnimation(clip,seconds)`, `:hasPart(part)`, `:detachPart(part,shatter)` and `:restoreParts()`. Listen for `PartDestroyed`, `PartsRestored` or `Recovered` to change behavior.
 
 ### Ground vehicles
 
