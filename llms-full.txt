@@ -110,7 +110,7 @@ In `scripts/server/`, register listeners with `hook.Add(event, id, callback)`. A
 | `Update` | `dt` | Before ECS systems and tool combat, with elapsed simulation seconds |
 | Player events | `player, subject` | After ECS systems. See [Events and subjects](#events-and-subjects). |
 | `Input` | `player, key, entity` | After player events, for validated presses of bound keys. Global keys pass nil for the entity. |
-| `MenuAction` | `player, action` | A client requests an action by ID. Check the ID, inventory and all gameplay conditions in the server listener. |
+| `Request` | `player, name, data` | Fallback for client messages without a matching [network receiver](#network-messages). |
 | `TriggerEnter`, `TriggerStay`, `TriggerLeave` | `triggerId, other` | After ECS systems and queued player actions. See [Trigger volumes](#trigger-volumes). |
 
 Listeners run in registration order. Reusing an ID replaces that listener in place. Use `hook.Remove(event, id)` to unsubscribe. Removals take effect immediately and new callbacks start on the next dispatch. Outside `Step`, a non-nil return, including false, stops the remaining listeners for that event. `hook.Run("Harvested", player)` dispatches a custom event and returns the first non-nil result. Only the engine can dispatch built-in events.
@@ -215,7 +215,7 @@ Both forms use the box center, full dimensions in XYZ order (0.01–300 each), a
 
 ### Player input
 
-`input.bind(key, reach)` registers an on-foot key press during script loading. Bind each key once, then share it across any number of `Input` listeners. A positive reach up to 8 sends the entity under the center of the camera to the callback. Omitting reach makes it global. The server checks the player, distance, facing, obstructions and target revision. Supported keys are `1234567890BCEFGHIJKLNOPQRTUXYZ`. The host also accepts Mouse1–Mouse3, Space, Shift and arrow names. Presses share a five-per-second limit per player with requests. `player:isDown(key)` reads an accepted press and `InputReleased(player,key)` reports its release. On the client, use `input.isDown(action)`, `input.value(action)` or `input.axis(negative,positive)`. Bind LeftX, LeftY, RightX, RightY, TriggerLeft or TriggerRight to poll the first connected gamepad.
+`input.bind(key, reach)` registers an on-foot key press during script loading. Bind each key once, then share it across any number of `Input` listeners. A positive reach up to 8 sends the entity under the center of the camera to the callback. Omitting reach makes it global. The server checks the player, distance, facing, obstructions and target revision. Supported keys are `1234567890BCEFGHIJKLNOPQRTUXYZ`. The host also accepts Mouse1–Mouse3, Space, Shift and arrow names. Bound keys have no per-player cooldown. Rapid presses and releases queue in order, subject to the server’s [scheduling limits](#state-and-runtime-limits). `player:isDown(key)` reads an accepted press and `InputReleased(player,key)` reports its release. On the client, use `input.isDown(action)`, `input.value(action)` or `input.axis(negative,positive)`. Bind LeftX, LeftY, RightX, RightY, TriggerLeft or TriggerRight to poll the first connected gamepad.
 
 In player and input hooks, `player` includes `id`, `name`, `hp`, `x`, `y`, `z`, `level`, `seated`, `tick` and `seconds`. Use `player:count(item)`, `player:read(key)`, `player:save(key, integer)` and `player:notice(message)`. Saved values appear in `view.saved` on this player’s client. `player:exchange({wood = 2}, {torch = 1})` takes unequipped ingredients and stores all outputs together. It returns false and reports a failed exchange. Use an empty table for either side.
 
@@ -279,8 +279,6 @@ Use `world.after`, `world.every`, `world.cancel`, `world.remaining(id)` and `wor
 
 During Update, offer a nearby interaction using `ui.interaction(entityId,label)` and listen for `Interact(id)`. Other view fields include `view.yaw`, `view.equipped`, `view.hit` and `view.draw_remaining`. Player poses include `cameraHeight`, `cameraSide`, `crouch`, `lean` and `sprinting`.
 
-Use `net.request("inspect",{id=target})` outside menus. It returns a local request ID or nil. The server receives `Request(player,name,data)` with `data.requestId`. Check all gameplay conditions before calling `player:reply(data,{ok=true})`. The client receives `Response(requestId,data)` through the normal Message channel. Reserve one of the twelve flat fields for the ID. Replies are best effort and requests can be dropped.
-
 `audio.playAt(clip,point,{id="wind",loop=true,volume=0.5,pitch=1,reach=32})` plays a positional clip. Stop by ID with `audio.stop("wind",0.4)` for a fade in seconds. Up to 12 voices can play at once.
 
 ### Player snapshots and camera controls
@@ -333,16 +331,47 @@ end)
 
 hook.Add("Click", "Ledger.click", function(menu, button)
     if menu ~= "ledger" then return end
-    if button == "mill" then ui.send("mill") end
+    if button == "mill" then net.send("mill") end
     if button == "close" then ui.close() end
 end)
 ```
 
 Use `draw.button(id, x, y, width, height, label, fill, textColor, enabled)` for clickable menu buttons. `draw.imageButton`, `draw.slider` and `draw.textInput` take the same first five arguments followed by an icon ID, initial fraction or initial text. Use unique widget IDs. Read `view.values[id]` or handle `Change(menu, id, value)` and `Scroll(menu, direction)`.
 
-Each click can send one action. `ui.send("buy")` raises `MenuAction(player, action)`. `ui.send("buy", {count=2})` raises `Request(player, action, data)`. Requests share the key rate limit and require a living player on foot with inventory closed. Validate the action, fields, permissions, proximity and cost on the server. A request does not prove the menu was open.
+### Network messages
 
-`player:send(name, data)` and `world.send(name, data)` deliver `Message(name, data)` to one client or all available clients. Use flat tables with up to 12 component-style fields in either direction. Clients deduplicate messages by sequence number. The last 16 messages remain in snapshots for up to two seconds. Use `Step` data for state that clients must recover.
+Client scripts can call `net.send(name, data?)` from any callback, including a key press or menu click. The server supplies the sending player to `net.receive`. Validate the payload, location, permissions and cost on the server before changing game state.
+
+```luau
+-- scripts/client/vendor.luau
+local purchased = false
+net.receive("vendor_result", function(data)
+    purchased = data.ok
+end)
+
+hook.Add("Input", "Vendor.buy", function(key, pressed)
+    if key == "B" and pressed then net.send("vendor_buy", {item = "torch"}) end
+end)
+```
+
+```luau
+-- scripts/server/vendor.luau
+net.receive("vendor_buy", function(player, data)
+    if data.item ~= "torch" or not player:inside("vendor") then return end
+    local ok = player:exchange({wood = 2}, {torch = 1})
+    net.send(player, "vendor_result", {ok = ok})
+end)
+```
+
+Use `net.send(player, name, data?)` for one player or `net.broadcast(name, data?)` for all available players. The client receives just the payload. Omitting data sends an empty table. Each side keeps one receiver per name. Registering it again replaces the previous callback. Use a quoted name in client registrations. An inline function or a named local function works.
+
+Names and field keys are case-sensitive and use 1–64 ASCII letters, digits, underscores or hyphens. A payload is a flat table of up to 12 fields. Values can be booleans, finite numbers with absolute value at most 1e12 or strings up to 128 UTF-8 bytes.
+
+Client `net.send` returns true when the local validation and rate checks pass. Delivery is best effort. Named messages allow 30 per second per player with bursts of six across all names. The server requires a living player on foot with inventory closed. Without a matching server receiver, the fallback `Request(player, name, data)` hook allows five requests per second per player. Neither limit applies to bound keys.
+
+For correlated replies, `net.request("inspect", {id = target})` returns a local request ID or nil. The server receiver gets `data.requestId` and can call `player:reply(data, {ok = true})`. Reserve one field in each direction for the ID. The client receives `Response(requestId, data)`.
+
+`player:send` and `world.send` also deliver to named client receivers. The client still runs the generic `Message(name, data)` hook for each message. Clients deduplicate messages by sequence number. The last 16 messages remain in snapshots for up to two seconds. Use `Step` data for state that clients must recover.
 
 ### World-space panels
 
@@ -438,7 +467,7 @@ State keys and player timer IDs follow the manifest ID rules. Saved integers are
 
 `world.after(id, seconds, fn)` and `world.every(id, seconds, fn)` schedule `fn(id)` in simulation time. Use `world.cancel(id)` to stop a timer. Use IDs up to 128 bytes. Reusing an ID replaces it. Times range from `1/HZ` to 86,400 seconds. Timers due in the same step run in ID order before `Update`. They reset when the script VM reloads.
 
-**Sandbox.** Server globals are `shared`, `world`, `inventory`, `loot`, `mobs`, `hook`, `ecs`, `input`, `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select` and `HZ`. Server scripts also have [`landscape`](#walkable-terrain) for height queries and startup placement. The portable libraries, package-local `require`, `assert`, `error` and `pcall` are available. There is no `print`, `task`, `game`, file access or HTTP. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. Ordinary listener errors inside hosted callbacks are logged and dispatch continues. `world.log(message)` shares a budget of eight messages per simulation second. Fatal VM errors, invalid loadouts and errors in synchronous combat decisions can still disable scripting. During registration, `world.configure({listeners=128, systems=24, timers=64})` can lower those default limits.
+**Sandbox.** Server globals are `shared`, `world`, `inventory`, `loot`, `mobs`, `hook`, `net`, `ecs`, `input`, `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select` and `HZ`. Server scripts also have [`landscape`](#walkable-terrain) for height queries and startup placement. The portable libraries, package-local `require`, `assert`, `error` and `pcall` are available. There is no `print`, `task`, `game`, file access or HTTP. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. Ordinary listener errors inside hosted callbacks are logged and dispatch continues. `world.log(message)` shares a budget of eight messages per simulation second. Fatal VM errors, invalid loadouts and errors in synchronous combat decisions can still disable scripting. During registration, `world.configure({listeners=128, systems=24, timers=64})` can lower those default limits.
 
 **Scheduling.** At 60 steps per second the server processes up to 32 queued player events and eight queued input requests per step. The player queue holds 512 events and prioritizes lifecycle and timer events. Ticks are enqueued once per second when fewer than 32 events are waiting. Keep handlers short. Events can drop under load.
 

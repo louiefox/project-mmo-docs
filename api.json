@@ -117,6 +117,7 @@
     "ecs.nearest": "point radius components? options?",
     "world.time": "",
     "world.remaining": "id",
+    "net.send": "name data?",
     "net.request": "name data"
   },
   "client!": {
@@ -141,6 +142,8 @@
     "draw.scroll": "id x y width height contentHeight"
   },
   "server": {
+    "net.send": "player name data?",
+    "net.broadcast": "name data?",
     "world.findPath": "start goal",
     "world.canReach": "start goal",
     "world.nearestWalkablePoint": "point radius",
@@ -301,7 +304,6 @@
     "ui.hideHud": "",
     "ui.interaction": "id text",
     "ui.hide": "element",
-    "ui.send": "action data?",
     "draw.rect": "x y width height color",
     "draw.text": "x y text size color",
     "draw.line": "x y x2 y2 color",
@@ -314,6 +316,7 @@
     "draw.billboard": "height width"
   },
   "both-only": {
+    "net.receive": "name callback",
     "table.clear": "list",
     "hook.Add": "event id callback",
     "hook.Remove": "event id",

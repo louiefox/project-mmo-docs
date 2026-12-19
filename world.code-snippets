@@ -1031,11 +1031,35 @@
     "body": "mobs.spawn(${1:kind}, ${2:x}, ${3:z})$0",
     "description": "Server • mobs.spawn(kind, x, z)"
   },
+  "Server • net.broadcast(name, data?)": {
+    "scope": "luau,lua",
+    "prefix": "net.broadcast",
+    "body": "net.broadcast(${1:name}, ${2:data})$0",
+    "description": "Server • net.broadcast(name, data?)"
+  },
+  "Both • net.receive(name, callback)": {
+    "scope": "luau,lua",
+    "prefix": "net.receive",
+    "body": "net.receive(${1:name}, ${2:callback})$0",
+    "description": "Both • net.receive(name, callback)"
+  },
   "Client • net.request(name, data)": {
     "scope": "luau,lua",
     "prefix": "net.request",
     "body": "net.request(${1:name}, ${2:data})$0",
     "description": "Client • net.request(name, data)"
+  },
+  "Client • net.send(name, data?)": {
+    "scope": "luau,lua",
+    "prefix": "net.send",
+    "body": "net.send(${1:name}, ${2:data})$0",
+    "description": "Client • net.send(name, data?)"
+  },
+  "Server • net.send(player, name, data?)": {
+    "scope": "luau,lua",
+    "prefix": "net.send",
+    "body": "net.send(${1:player}, ${2:name}, ${3:data})$0",
+    "description": "Server • net.send(player, name, data?)"
   },
   "Server • other:entity()": {
     "scope": "luau,lua",
@@ -1528,12 +1552,6 @@
     "prefix": "ui.open",
     "body": "ui.open(${1:menu})$0",
     "description": "Client • ui.open(menu)"
-  },
-  "Client • ui.send(action, data?)": {
-    "scope": "luau,lua",
-    "prefix": "ui.send",
-    "body": "ui.send(${1:action}, ${2:data})$0",
-    "description": "Client • ui.send(action, data?)"
   },
   "Both • vec2.add(a, b)": {
     "scope": "luau,lua",
