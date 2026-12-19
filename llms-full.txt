@@ -375,7 +375,8 @@ Use these methods inside player events and `Input` listeners. ECS methods are al
 | `ecs.read(key)`, `ecs.save(key, integer)` | Read or write a world-wide saved integer. An unset key returns nil. |
 | `player:heal(amount)`, `player:damage(amount)` | Change a living player's health by 1–255. Damage applies on foot. |
 | `player:timer(id, seconds)` | Schedule or replace a one-shot `Timer` event in 0.05–3,600 seconds. |
-| `player:teleport(x, z)` | Move a living player on foot to a clear location. Returns true on success. |
+| `player:freeze(enabled)` | `player:freeze()` or `player:freeze(true)` holds a living player on foot in place until `player:freeze(false)` or respawn. Stops momentum, gravity, pushes, boarding and travel. Looking around and scripted teleports still work. Returns true on success. Read `player.frozen` for the current state. |
+| `player:teleport(pos, yaw)` | Move a living player on foot to a clear position, for example `player:teleport({x = 8, z = -2}, math.pi)`. Optional `pos.y` is the absolute player center height, 0.9 m above the feet. Omit it to stand on terrain. Yaw is in radians and defaults to `pos.yaw`, then the current facing. Clears velocity and keeps health and freeze state. Returns true on success or nil if blocked. `player:teleport(x, z)` still works. |
 | `player:summon(kind, x, z, follow)` | Spawn a mob at a clear location. Returns its numeric slot or nil. A true final argument makes the mob follow this player. |
 | `player:order(slot, order)` | Change an existing mob's behavior to `follow`, `passive`, `aggressive`, `retaliate` or `reset`. |
 
