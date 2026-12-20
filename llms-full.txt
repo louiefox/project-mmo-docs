@@ -6,12 +6,12 @@ Build a Project MMO engine 1 world with JSON and server-side Luau. Publish it on
 
 ### Create a world
 
-A world is a standalone repository. You can author it with a text editor alone. The Project MMO host runs the simulation and the client draws the world. You can leave the server and Godot projects untouched.
+A world is a standalone repository. You can author it with a text editor alone. The Project MMO host runs the simulation and the client draws the world. You can leave the server and Bevy projects untouched.
 
 1. Choose the first thing players see and do. Pick a short map ID such as `harbor`.
 2. Put `world.json` at the repository root. Its `entry_map` selects one file at `maps/<id>.json`. These two files are enough for a walkable world.
 3. Place spawns, landmarks and trigger entities on the X/Z plane. Add definitions for the features you use. List each additional runtime file once in `files`.
-4. Register systems and key listeners in `scripts/server/`. Draw local UI in `scripts/client/`. Put common values in `scripts/shared/`. Use `scripts/entities/` for prefabs and `scripts/systems/` for shared server behavior. All script folders are optional.
+4. Register systems and key listeners in `scripts/server/`. Build the interface in `ui/` and publish state from `scripts/client/`. Put common values in `scripts/shared/`. Use `scripts/entities/` for prefabs and `scripts/systems/` for shared server behavior. All script folders are optional.
 5. When the owner is ready to publish, put the files on the default branch of a public GitHub repository. See [Publish and enter](#publish-and-enter).
 
 **Working with an agent?** On the [docs site](https://brickwall.dev/mmo/docs/), use **Copy agent prompt** and add the setting, what players do, and what counts as success. The complete [plain-text guide](https://brickwall.dev/mmo/docs/llms-full.txt) also works as a single attachment.
@@ -26,7 +26,7 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
   "engine_version": 1,
   "entry_map": "harbor",
   "max_players": 12,
-  "files": ["hud.json", "scripts/server/lamps.luau"]
+  "files": ["scripts/server/lamps.luau"]
 }
 ```
 
@@ -36,14 +36,15 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
 | `engine_version` | Integer `1` |
 | `entry_map` | Map ID only. The host automatically fetches `maps/harbor.json` in this example. |
 | `max_players` | Integer 1–16 |
-| `files` | Optional array of up to 128 unique, case-sensitive paths. Exclude the manifest, maps and documentation. |
+| `files` | Optional array of unique, case-unambiguous paths. Exclude the manifest, maps and documentation. |
 
 **Allowed paths** are exactly the following. Each `<id>` is 1–64 ASCII letters, digits, underscores or hyphens. A file's ID is the filename without the extension. Use that ID to link definitions. Avoid nested folders.
 
 | Purpose | Paths |
 | --- | --- |
-| Settings | `player.json`, `player_hitboxes.json`, `hud.json`, `inventory.json` |
-| Gameplay | `items/<id>.json`, `rigs/<id>.json`, `loadouts/<id>.json`, `loot/<id>.json` |
+| Settings | `player.json`, `player_hitboxes.json`, `data/<id>.json` |
+| Interface | `ui/manifest.json` and declared web resources under `ui/` |
+| Gameplay | `attachments/<id>.json`, `rigs/<id>.json`, `loadouts/<id>.json`, `loot/<id>.json` |
 | Visuals | `models/<id>.json`, `prefabs/<id>.json`, `materials.json`, `cloth_materials.json`, `icons/<id>.svg` |
 | Ground vehicles and flight | `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
 | Sound | `audio/<id>.wav` |
@@ -89,7 +90,7 @@ return score
 
 ### Portable libraries
 
-Both sides define `HZ` (60), `math.pi`, `math.tau`, `math.huge` and the scalar functions in the reference. Angles are radians. `math.wrap(x,low,high)` excludes the upper endpoint. `math.angleDifference(a,b)` returns the signed shortest turn in [-π,π). Normalize with `math.inverseLerp(a,b,x)`, remap with `math.map(x,a,b,c,d)`, and clamp to 0–1 with `math.saturate(x)`. Use `math.isfinite` before publishing numeric results. Client drawing and host calls bound numeric inputs.
+Both sides define `HZ` (60), `math.pi`, `math.tau`, `math.huge` and the scalar functions in the reference. Angles are radians. `math.wrap(x,low,high)` excludes the upper endpoint. `math.angleDifference(a,b)` returns the signed shortest turn in [-π,π). Normalize with `math.inverseLerp(a,b,x)`, remap with `math.map(x,a,b,c,d)`, and clamp to 0–1 with `math.saturate(x)`. Use `math.isfinite` before publishing numeric results. Client host calls bound numeric inputs.
 
 Use `Random.new(seed)` for reproducible, independent sequences. `rng:nextNumber()` gives a value from zero up to one, `rng:nextNumber(low,high)` scales the range and `rng:nextInteger(low,high)` includes both endpoints. Use integer seeds from 1 through 2147483646. The two runtimes have independent default random generators.
 
@@ -232,50 +233,18 @@ In `scripts/client/`, register callbacks with `hook.Add(event, id, callback)`. T
 | `Render` | `dt` | Each rendered frame before the camera and gameplay controls are applied, with elapsed seconds |
 | `Update` | `dt` | Each active frame, with elapsed seconds |
 | `Input` | `key, pressed` | Gameplay key press or release, ignoring repeats |
-| `Draw` | None | Each HUD redraw. Registering a drawing listener requests a redraw each active frame. |
-| `DrawMenu` | `menu` | Draw the open menu in place of the gameplay HUD. |
-| `Click` | `menu, button` | Left mouse press and release on the same enabled menu button. |
-| `DrawCursor` | `menu` | Draw the world menu pointer after its controls. |
-| `Dialogue` | `npc` | A nearby NPC was addressed with the default dialogue disabled. |
-| `Loot` | `loot` | The player requested nearby loot with the default loot panel disabled. |
-| `DrawTransition` | `trip` | Draw portal travel when the world replaces the default transition. |
-| `DrawWorld` | `entity` | Draw a camera-facing panel on a nearby entity with a `Position` component. |
+| `Present` | None | Publish current interface data after projection, up to 20 times per second. |
+| `MenuChanged` | `menu` | Accepted menu name or nil after closure. |
+| `Dialogue` | `npc` | The player addressed a nearby NPC. |
+| `Loot` | `loot` | The player requested a nearby container. |
 
-Drawing and updates continue while driving and while receiving per-player data during respawn. Gameplay key listeners run on foot. Opening a menu, entering chat or losing focus releases held keys. Input listeners can observe letters except the voice keys V and M, digits, arrows, Shift and Space. Server input bindings still process gameplay independently.
+UI and gameplay updates continue while driving and while receiving per-player data during respawn. Gameplay key listeners run on foot. Opening a menu, entering chat or losing focus releases held keys. Input listeners can observe letters except the voice keys V and M, digits, arrows, Shift and Space. Server input bindings still process gameplay independently.
 
 `view.player` exposes `id, name, x, y, z, vx, vy, vz, hp, maxHp, seated, vehicle` from the local snapshot. `camera.project(x,y,z)` returns screen coordinates and `visible`. Use `input.bind("inspect","Mouse2")` and `Action(name, pressed)` for local bindings. Mouse buttons are `Mouse1` to `Mouse3`. `audio.play("clip")` plays a listed sound locally, at most once per 80 ms.
 
-During `Render`, call `scene.model(id, model, x, y, z, yaw)` each frame to place up to 16 local models of up to 64 parts. `scene.burst(x,y,z,color)` creates a short particle effect. `ui.hide("pack")` hides a HUD element for the frame. The [world UI settings](#players-and-hud) list the supported names.
+During `Render`, call `scene.model(id, model, x, y, z, yaw)` each frame to place up to 16 local models of up to 64 parts. `scene.burst(x,y,z,color)` creates a short particle effect.
 
-The following listeners share a timer. The reticle keeps drawing even when the prompt listener returns early.
-
-```luau
-local pulse = 0
-
-hook.Add("Input", "Lamp.press", function(key, pressed)
-    if key == "E" and pressed then pulse = 1 end
-end)
-
-hook.Add("Update", "Lamp.fade", function(dt)
-    pulse = math.max(0, pulse - dt * 5)
-end)
-
-hook.Add("Draw", "Lamp.prompt", function()
-    local lamp = view.target
-    if not lamp or not lamp.Lamp or lamp.distance > 3 then return end
-    local x = view.width / 2 - 90
-    local y = view.height / 2 + 30
-    draw.rect(x, y, 180, 36, "152521ed")
-    draw.text(x + 12, y + 24, "[E] Light the lamp", 15, "ffd675")
-end)
-
-local function reticle()
-    draw.circle(view.width / 2, view.height / 2, 2 + pulse * 2, "ffd675")
-end
-hook.Add("Draw", "Lamp.reticle", reticle)
-```
-
-Event names and IDs are case-sensitive string literals of 1–64 bytes. Listeners run in registration order. Reusing an ID within an event replaces its callback. `hook.Remove("Draw", "Lamp.prompt")` removes that listener. New listeners start on the next dispatch. A bare `return` or `return nil` ends only that callback. Any other return value, including false, stops the remaining listeners for that event.
+Event names and IDs are case-sensitive string literals of 1–64 bytes. Listeners run in registration order. Reusing an ID within an event replaces its callback. `hook.Remove("Present", "Lamp.prompt")` removes that listener. New listeners start on the next dispatch. A bare `return` or `return nil` ends only that callback. Any other return value, including false, stops the remaining listeners for that event.
 
 Use `hook.Run("LampChanged", value)` to dispatch a custom event with up to eight arguments. Only the engine can dispatch built-in events. Dispatch supports eight levels of nesting and 1,024 statements across a chain of listeners.
 
@@ -283,7 +252,7 @@ Use `hook.Run("LampChanged", value)` to dispatch a custom event with up to eight
 
 Use `world.after`, `world.every`, `world.cancel`, `world.remaining(id)` and `world.time()` on either side in side-specific files. Client time advances with active updates. The client supports 64 timers and reports failures through script warnings. On the server `player:remaining(id)` reads a player timer. Missing timers return nil. Client `world.log(value)` emits a limited, deduplicated warning.
 
-During Update, offer a nearby interaction using `ui.interaction(entityId,label)` and listen for `Interact(id)`. Other view fields include `view.yaw`, `view.equipped`, `view.hit` and `view.draw_remaining`. Player poses include `cameraHeight`, `cameraSide`, `crouch`, `lean` and `sprinting`.
+During Update, offer a nearby interaction using `ui.interaction(entityId,label)` and listen for `Interact(id)`. Other view fields include `view.yaw`, `view.equipped`, `view.hit` and `view.storage`. Player poses include `cameraHeight`, `cameraSide`, `crouch`, `lean` and `sprinting`.
 
 `audio.playAt(clip,point,{id="wind",loop=true,volume=0.5,pitch=1,reach=32})` plays a positional clip. Stop by ID with `audio.stop("wind",0.4)` for a fade in seconds. Up to 12 voices can play at once.
 
@@ -303,49 +272,116 @@ These calls apply for one `Render` callback cycle. Omitting them on the next fra
 | `scene.shots(frame, tick)` | Draw the displayed actors' shot effects from a snapshot at a fractional tick. |
 | `scene.hidePlayers()` | Hide live players and their projectiles. |
 | `input.lock()` | Suspend movement, aiming and weapon input. Server rules still control combat. |
-| `ui.hideHud()` | Hide the default HUD. World drawing remains available and `view.hudHidden` is true. |
+| `ui.hideHud()` | Set `view.hudHidden` for this frame and suppress anchors. Pass that flag to the screen. |
 
 Read `camera.position()`, `camera.direction()` and `camera.screenRay(x,y)` for an origin and direction. During Render set `camera.fov(degrees)` (20–120), `camera.roll(radians)` or trigger `camera.shake(amplitude,seconds)`.
 
 Render effects accept an options record with `color`, `size` and `lifetime` in seconds. Use `scene.beam(a,b,options)`, `scene.trail(id,point,options)`, `scene.decal(point,options)` for a flat mark with optional surface `normal` and `icon` ID, `scene.light(point,options)` with optional energy and `scene.particles(point,options)` with optional amount, speed and gravity. Limits are 64 temporary effects including four lights, plus 12 particle bursts.
 
-### Local drawing
+### Client scripting
 
-The client accepts a bounded Luau subset with inline and named local callbacks, local declarations and assignment, local helper calls (eight arguments and eight nested calls), record literals, indexing, field access, arithmetic, concatenation, comparisons, boolean operators, conditionals, bounded `ipairs` loops and returns. Math functions include `math.min/max/clamp/floor/ceil/abs/sin/cos`, `math.lerp(a,b,t)`, `math.lerpAngle(a,b,t)` and `math.smoothstep(low,high,x)`. Use short unescaped strings. Arbitrary function calls and direct engine access are unavailable. The script loading section lists combined source limits. `draw.measure(text,size)` returns width and height. Use `draw.label` with left, center or right alignment, `draw.progress` with a 0–1 fraction, `draw.tooltip` and `draw.opacity`. Enclose drawing primitives in `draw.clip(x,y,w,h)` or `draw.scroll(id,x,y,w,h,contentHeight)` and `draw.endClip()`. Use canvas coordinates. Up to eight regions can overlay the HUD. Keep interactive widgets outside these regions.
+The client accepts a bounded Luau subset with inline and named local callbacks, local declarations and assignment, local helper calls (eight arguments and eight nested calls), record literals, indexing, field access, arithmetic, concatenation, comparisons, boolean operators, conditionals, bounded `ipairs` loops and returns. Math functions include `math.min/max/clamp/floor/ceil/abs/sin/cos`, `math.lerp(a,b,t)`, `math.lerpAngle(a,b,t)` and `math.smoothstep(low,high,x)`. Use short unescaped strings. Arbitrary function calls and direct engine access are unavailable. The script loading section lists combined source limits.
 
 On the client, `ecs.find(id)` looks up a replicated entity, map placement, portal, visible actor, player, vehicle or active tool. Use `for _, e in ipairs(ecs.query({"Position","Trigger"})) do ... end` to enumerate trigger entities. Pass a numeric player ID or `"player:" .. id` for a player and `"vehicle:" .. id` for a vehicle.
 
-`view.target` contains the focused entity's components, `id` and horizontal `distance`, or nil. The local player also has `view.data`, `view.items`, `view.saved`, `view.now`, `view.width` and `view.height`. Drawing uses pixel coordinates from the top left and RGB or RGBA hex colors. The shared screen budget is 192 units per pass. Progress bars and tooltips cost two units. `draw.paragraph(x,y,width,text,size,color,lines)` wraps up to 1,024 characters and reserves one unit per requested line (1–12). Single-unit calls include `draw.text(x,y,text,size,color)`, `draw.rect(x,y,width,height,color)`, `draw.line(x1,y1,x2,y2,color)` and `draw.circle(x,y,radius,color)`.
+`view.target` contains the focused entity's components, `id` and horizontal `distance`, or nil. The local player also has `view.data`, `view.saved`, `view.now`, `view.width` and `view.height`.
 
-### Menus and buttons
+### World web UI
 
-Call `ui.open("ledger")` from `Start` on foot, a key press, a button click, `Interact`, `Dialogue` or `Loot`. Register a `DrawMenu` listener first. While the menu is open, the pointer controls the menu and gameplay input stops. Simulation and client updates continue. Escape always closes the menu. Use `view.menu`, `view.mouseX` and `view.mouseY` for custom rendering.
+A reviewed repository can opt in by listing `ui/manifest.json` and every resource in `world.json`. The host loads the complete bundle and game data at the same Git revision. Server operators enable reviewed repositories with `web_ui: true` in the repository directory. An iframe limits access but cannot enforce CPU or heap budgets. Keep unreviewed uploads disabled.
+
+To migrate an older package, remove `hud.json`, drawing calls, widget hooks and canvas hit regions. Move visual state, animation and DOM events into the document. Replace menu opening and closing with the `menu` event. Keep camera control, replay, server messages and action validation in Luau. A world without a UI manifest has no world overlay. Account, character creation, chat, voice, diagnostics and save status remain in the client.
+
+Add these paths alongside your gameplay files.
+
+```json
+["scripts/client/health.luau", "ui/manifest.json", "ui/index.html", "ui/style.css", "ui/main.js"]
+```
+
+In `ui/manifest.json`, list the allowed event names in each direction. Use case-sensitive names up to 64 bytes made of IDs separated by dots. A document can only send or receive events declared for it.
+
+```json
+{
+  "version": 1,
+  "screen": "index.html",
+  "toScreen": ["vitals", "menu", "anchors", "viewport", "transition"],
+  "fromScreen": ["screen.ready", "menu.close"]
+}
+```
+
+Use well-formed XML syntax for HTML, including quoted attributes and closed elements. Use external classic scripts, external stylesheets and paths relative to `ui/` everywhere, including CSS `url(...)`. Use lowercase IDs for directories and file stems. Avoid traversal, case aliases, imports, inline scripts, handlers, inline styles and external URLs. The host creates a transparent document and mounts the body content under `#world`. This is a complete `ui/index.html`.
+
+```html
+<html lang="en">
+  <head><link rel="stylesheet" href="style.css"/></head>
+  <body>
+    <label for="hp">Health</label><progress id="hp"></progress>
+    <button id="close" hidden="hidden">Close</button>
+    <script src="main.js"></script>
+  </body>
+</html>
+```
+
+In `ui/style.css`, style the controls and provide keyboard focus.
+
+```css
+#hp { width: min(22rem, 60vw); accent-color: #d84d67 }
+button:focus-visible { outline: 2px solid white }
+```
+
+Register handlers at file scope in `scripts/client/health.luau`. The VM starts before the document. The host sends the accepted menu name to the screen during synchronization and on every change. Use `MenuChanged` to clear transient selections after forced closure.
 
 ```luau
-hook.Add("Input", "Ledger.open", function(key, pressed)
-    if key == "J" and pressed then ui.open("ledger") end
+local hp = nil
+local maximum = nil
+local function sendVitals()
+    hp = view.hud.hp
+    maximum = view.hud.maxHp
+    ui.send("vitals", {hp = hp, maximum = maximum})
+end
+ui.receive("screen.ready", sendVitals)
+hook.Add("Present", "Health.publish", function()
+    if hp ~= view.hud.hp or maximum ~= view.hud.maxHp then sendVitals() end
 end)
-
-hook.Add("DrawMenu", "Ledger.draw", function(menu)
-    if menu ~= "ledger" then return end
-    draw.rect(0, 0, view.width, view.height, "07150fca")
-    local x = view.width / 2 - 90
-    local y = view.height / 2 - 44
-    draw.button("mill", x, y, 180, 40, "Mill seeds", "92e5ad", "16281f", (view.items.wheat or 0) >= 2)
-    draw.button("close", x, y + 48, 180, 40, "Close", "304b3a", "fff3d7", true)
+hook.Add("Input", "Health.open", function(key, down)
+    if key == "J" and down then ui.send("menu", {name = "health"}) end
 end)
-
-hook.Add("Click", "Ledger.click", function(menu, button)
-    if menu ~= "ledger" then return end
-    if button == "mill" then
-        net.start("mill")
-        net.send()
-    end
-    if button == "close" then ui.close() end
+ui.receive("menu.close", function()
+    ui.send("menu", {name = ""})
 end)
 ```
 
-Use `draw.button(id, x, y, width, height, label, fill, textColor, enabled)` for clickable menu buttons. `draw.imageButton`, `draw.slider` and `draw.textInput` take the same first five arguments followed by an icon ID, initial fraction or initial text. Use unique widget IDs. Read `view.values[id]` or handle `Change(menu, id, value)` and `Scroll(menu, direction)`.
+In `ui/main.js`, listen before requesting current state. Use textContent for player text.
+
+```javascript
+const hp = document.querySelector("#hp")
+const closeButton = document.querySelector("#close")
+ui.receive("vitals", state => {
+  hp.max = Math.max(1, state.maximum)
+  hp.value = state.hp
+})
+ui.receive("menu", ({name}) => { closeButton.hidden = name !== "health" })
+closeButton.onclick = () => ui.send("menu.close", {})
+ui.send("screen.ready", {})
+```
+
+Both APIs deliver copied, ordered JSON values asynchronously. Multiple listeners may register for the same name. Send current values on each `screen.ready`. The bridge keeps no event history. Send full snapshots or include a revision on incremental messages and request a new snapshot on gaps. Keep animation in CSS and one-off effects separate from state. The host checks the session, direction, rate, depth (10), node count (8,192), string length (4,096) and encoded size (96 KiB). Stay below 120 document messages and 160 Luau sends per second. Screen actions other than readiness require an active world menu.
+
+Gameplay can request a menu from Start, Input, Interact, Dialogue, Loot or an active menu handler. Opening clears held controls and releases pointer lock. The platform can suspend input, force closure and restore canvas focus. Use `ui.storage()` after opening a menu to request personal storage. Wait for `view.storage` before enabling actions. A positive storage ID belongs to a loot container. Closing releases storage.
+
+For inventory, crafting and commerce, include `requestId: ui.nextId()` with each action. Check the open menu, field types, item identity, coordinates and bounds in Luau. Use `net` to ask the server to validate the session, storage access and placement. Echo the ID in the result along with `ok` and `reason`. Publish the new layout separately. Ignore stale results. A timeout has an unknown outcome. Refresh authoritative state and listings before retrying. The server echoes a commit request's `requestId` to its initiator through `CommitResult`.
+
+| Browser API | Use |
+| --- | --- |
+| `ui.asset(path)` | A local URL for a declared image or font. |
+| `await ui.thumbnail(model)` | A menu image URL from a model icon or the client thumbnail renderer. |
+| `ui.portrait(element)` | Register a transparent opening for the local character. Pass null to clear it. |
+| `ui.rotate(delta)` | Turn the portrait by up to 0.4 radians per request. |
+| `viewport` | Logical width, height, scale and reducedMotion. CSS pixels already include interface scaling. |
+| `anchors` | A fresh list of visible labels. Key DOM nodes by kind and id. Remove omitted nodes. |
+| `transition` | Travel state, followed by null when finished. |
+
+A bundle can contain up to 128 UI files, 1 MiB each and 3 MiB combined. HTML, CSS, JS, static SVG up to 1024 pixels per axis, static PNG up to 2048, TTF and WOFF2 are supported. Declared textures have a combined 32 MiB budget. Gameplay icons have separate limits. The sandbox cannot directly access account data or network services. Disclose only player-visible fields. On failure, the game menu offers recovery and can restore a previously loaded compatible revision when only UI files changed.
 
 ### Entity replication
 
@@ -456,18 +492,35 @@ Delivery is best effort. A successful send means local submission. Each message 
 
 ### World-space panels
 
-In `DrawWorld`, use the normal drawing primitives on a transparent 320 × 96 canvas. `draw.billboard(height, width)` sets the center height above the entity and the panel width in world units. The defaults are 1.5 and 2. The panel faces the camera and scenery can obscure it.
+Add an entry to the UI manifest's `surfaces` object and declare its files. Use distinct event names per template.
+
+```json
+{
+  "noticeboard": {
+    "entry": "sign.html",
+    "width": 960,
+    "height": 288,
+    "interactive": false,
+    "toSurface": ["sign.title"]
+  }
+}
+```
+
+On a server entity with Position, set `entity:set("Display", {template = "noticeboard", offset = 2, width = 4})`. Offset is vertical in world units. Bevy uses the entity orientation and the texture aspect ratio. In client Luau, send the current content during Present so newly visible instances can initialize.
 
 ```luau
-hook.Add("DrawWorld", "Farm.bin", function(entity)
-    if not entity.SeedBin or entity.distance > 12 then return end
-    draw.billboard(1.6, 2)
-    draw.rect(8, 8, 304, 80, "16281ff5")
-    draw.text(72, 58, "SEED BIN", 32, "ffd675")
+hook.Add("Present", "Board.title", function()
+    for _, e in ipairs(ecs.query({"Display", "Sign"})) do
+        ui.send("sign.title", {entityId = e.id, title = e.Sign.title})
+    end
 end)
 ```
 
-The callback receives the entity's components, `id` and horizontal `distance`. The client considers entities within 24 units in nearest-first order. The pass shares a limit of 12 panels, 96 drawing operations and 1,024 statements per frame. Panels are display-only and hide while a menu is open.
+Use `ui.receive("sign.title", row => document.querySelector("strong").textContent = row.title)` in the sign's script. Each instance runs separately. The host culls occluded and distant displays beyond 24 units. Up to eight displays share 16 MiB of pixel buffers. Each dimension is 1–1024 pixels. Changed content triggers capture up to four times per second. Unchanged pixels reuse the texture.
+
+Use solid rectangular backgrounds and single-line text in leaf elements with left or center alignment. The snapshot fallback uses computed text size, weight, color and font after fonts load. It omits images, shadows, gradients, borders, transforms and complex text layout. Native HTML-in-Canvas can provide richer styling on supported browsers.
+
+For a simple button set `interactive` to true and declare `fromSurface`. Aim and press F within four units. The host raycasts the visible quad and dispatches a click at its local coordinates. The next permitted action reaches `ui.receive(name, function(payload, entityId) ... end)` with a host-supplied source and the same ID in `payload.entityId`. Validate access again on the server. Use a screen menu for typing and complex forms.
 
 ### Simulation hooks
 
@@ -591,7 +644,7 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | `roofs` | Independent solid surfaces such as `{"hall":{"bounds":[-3,-8,3,-2],"height":8}}`. Use minX, minZ, maxX, maxZ and a height from 0.1 to 100. |
 | `locations` | Up to 64 named `[x,z]` points clear of walls and objects for scripted resets |
 
-The host adds models, decoded sounds, movement and HUD settings. Keep these in their dedicated files. A trigger has no automatic visual marker, so place a landmark where players should enter.
+The host adds models, decoded sounds, movement settings and validated UI files. Keep these in their dedicated files. A trigger has no automatic visual marker, so place a landmark where players should enter.
 
 ### Walkable terrain
 
@@ -762,26 +815,16 @@ List `player.json` to override any of these defaults. Times are in seconds.
 | `regen_delay` | 4, range 0–300 |
 | `regen_per_second` | 5, integer 0–60 |
 
-Worlds inherit the client gameplay UI by default. Set `{"defaults": false}` in `hud.json` to remove all default gameplay visuals and the pack click target, even while a shared screen is open. A world can leave the screen empty or use its client scripts to draw replacements. The client always owns Escape, Tab, chat, voice controls and badges, character creation, performance and errors. The initial connection screen appears before world scripts load.
-
-With defaults enabled, individual elements accept `{"hidden": true}`. The element names are `progress`, `flight`, `interaction`, `pack`, `crosshair`, `cursor`, `labels`, `dialogue`, `loot`, `notices` and `transition`. The first four also support two signed 16-bit pixel offsets in `offset`, a `label` of up to 60 bytes and a six-digit RGB `color`. Older `quests` entries are ignored. The Render hook can call `ui.hide(name)` or `ui.hideHud()` for a single frame.
+Declare a world web UI for gameplay visuals. The client owns account and safety controls.
 
 | Client data | Fields |
 | --- | --- |
-| `view.hud` | `hp`, `maxHp`, `level`, `xp`, `goal`, `coins` (negative until known), `aiming`, `interaction`, `notice`, `reward` and `updated`. Vehicle data includes `driving`, `altitude` (negative outside flight), `speed` and `climb` in m/s, `tiltX` and `tiltZ`. |
+| `view.hud` | `hp`, `maxHp`, `level`, `xp`, `goal`, `aiming`, `interaction`, `notice`, `reward` and `updated`. Vehicle data includes `driving`, `altitude` (negative outside flight), `speed` and `climb` in m/s, `tiltX` and `tiltZ`. |
 | `view.hud.action` | Empty or a selected `kind` (npc, vehicle, pilot, entity or loot), `id` and `name`. Pilots also have `landed` and `blocked`. |
 | `view.labels` | Up to 48 visible labels with `kind`, `id`, `text`, screen `x` and `y`, RGB `color`, `hp` and `maxHp`. A zero maximum means no health information. |
 | `view.dialogue` | NPC `id`, `title`, `greeting` and `choices` with `title` and `reply`. Open a menu during `Dialogue` to keep the conversation active while in reach. |
-| `view.loot` | Open a menu during `Loot`. Once `loading` clears, the server supplies `title`, `seconds`, `body`, `feedback` and `items` with string `id`, `kind`, `name` and `slot`. A menu click can request one `ui.takeLoot(id)` or `ui.takeLoot("all")` for a body. Tab opens the full inventory for this loot. |
-| `DrawTransition(trip)` | Destination name in `destination`, portal screen coordinates `x` and `y`, `elapsed` seconds, `arriving` and cover `progress` from 0 to 1. |
-
-```json
-{
-  "progress": {"color":"ffce67","offset":[0,12]},
-  "pack": {"label":"Equipment"},
-  "flight": {"hidden":true}
-}
-```
+| `view.loot` | Open a menu during Loot. After loading, read title, seconds, body, feedback and entries with id and kind. Use a world network receiver to request a transfer. |
+| `transition` | Destination name, elapsed seconds, arriving and progress from 0 to 1. |
 
 ### NPCs and portals
 

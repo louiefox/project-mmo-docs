@@ -107,120 +107,6 @@
     "body": "camera.shake(${1:amplitude}, ${2:seconds})$0",
     "description": "Client • camera.shake(amplitude, seconds)"
   },
-  "Client • draw.billboard(height, width)": {
-    "scope": "luau,lua",
-    "prefix": "draw.billboard",
-    "body": "draw.billboard(${1:height}, ${2:width})$0",
-    "description": "Client • draw.billboard(height, width)"
-  },
-  "Client • draw.button(id, x, y, width, height, text, fill, color, enabled)": {
-    "scope": "luau,lua",
-    "prefix": "draw.button",
-    "body": "draw.button(${1:id}, ${2:x}, ${3:y}, ${4:width}, ${5:height}, ${6:text}, ${7:fill}, ${8:color}, ${9:enabled})$0",
-    "description": "Client • draw.button(id, x, y, width, height, text, fill, color, enabled)"
-  },
-  "Client • draw.circle(x, y, radius, color)": {
-    "scope": "luau,lua",
-    "prefix": "draw.circle",
-    "body": "draw.circle(${1:x}, ${2:y}, ${3:radius}, ${4:color})$0",
-    "description": "Client • draw.circle(x, y, radius, color)"
-  },
-  "Client • draw.clip(x, y, width, height)": {
-    "scope": "luau,lua",
-    "prefix": "draw.clip",
-    "body": "draw.clip(${1:x}, ${2:y}, ${3:width}, ${4:height})$0",
-    "description": "Client • draw.clip(x, y, width, height)"
-  },
-  "Client • draw.endClip()": {
-    "scope": "luau,lua",
-    "prefix": "draw.endClip",
-    "body": "draw.endClip()$0",
-    "description": "Client • draw.endClip()"
-  },
-  "Client • draw.icon(x, y, icon, size, color, rotation?)": {
-    "scope": "luau,lua",
-    "prefix": "draw.icon",
-    "body": "draw.icon(${1:x}, ${2:y}, ${3:icon}, ${4:size}, ${5:color}, ${6:rotation})$0",
-    "description": "Client • draw.icon(x, y, icon, size, color, rotation?)"
-  },
-  "Client • draw.imageButton(id, x, y, width, height, value)": {
-    "scope": "luau,lua",
-    "prefix": "draw.imageButton",
-    "body": "draw.imageButton(${1:id}, ${2:x}, ${3:y}, ${4:width}, ${5:height}, ${6:value})$0",
-    "description": "Client • draw.imageButton(id, x, y, width, height, value)"
-  },
-  "Client • draw.label(x, y, width, text, size, color, alignment)": {
-    "scope": "luau,lua",
-    "prefix": "draw.label",
-    "body": "draw.label(${1:x}, ${2:y}, ${3:width}, ${4:text}, ${5:size}, ${6:color}, ${7:alignment})$0",
-    "description": "Client • draw.label(x, y, width, text, size, color, alignment)"
-  },
-  "Client • draw.line(x, y, x2, y2, color)": {
-    "scope": "luau,lua",
-    "prefix": "draw.line",
-    "body": "draw.line(${1:x}, ${2:y}, ${3:x2}, ${4:y2}, ${5:color})$0",
-    "description": "Client • draw.line(x, y, x2, y2, color)"
-  },
-  "Client • draw.measure(text, size)": {
-    "scope": "luau,lua",
-    "prefix": "draw.measure",
-    "body": "draw.measure(${1:text}, ${2:size})$0",
-    "description": "Client • draw.measure(text, size)"
-  },
-  "Client • draw.opacity(alpha)": {
-    "scope": "luau,lua",
-    "prefix": "draw.opacity",
-    "body": "draw.opacity(${1:alpha})$0",
-    "description": "Client • draw.opacity(alpha)"
-  },
-  "Client • draw.paragraph(x, y, width, text, size, color, lines)": {
-    "scope": "luau,lua",
-    "prefix": "draw.paragraph",
-    "body": "draw.paragraph(${1:x}, ${2:y}, ${3:width}, ${4:text}, ${5:size}, ${6:color}, ${7:lines})$0",
-    "description": "Client • draw.paragraph(x, y, width, text, size, color, lines)"
-  },
-  "Client • draw.progress(x, y, width, height, fraction, background, color)": {
-    "scope": "luau,lua",
-    "prefix": "draw.progress",
-    "body": "draw.progress(${1:x}, ${2:y}, ${3:width}, ${4:height}, ${5:fraction}, ${6:background}, ${7:color})$0",
-    "description": "Client • draw.progress(x, y, width, height, fraction, background, color)"
-  },
-  "Client • draw.rect(x, y, width, height, color)": {
-    "scope": "luau,lua",
-    "prefix": "draw.rect",
-    "body": "draw.rect(${1:x}, ${2:y}, ${3:width}, ${4:height}, ${5:color})$0",
-    "description": "Client • draw.rect(x, y, width, height, color)"
-  },
-  "Client • draw.scroll(id, x, y, width, height, contentHeight)": {
-    "scope": "luau,lua",
-    "prefix": "draw.scroll",
-    "body": "draw.scroll(${1:id}, ${2:x}, ${3:y}, ${4:width}, ${5:height}, ${6:contentHeight})$0",
-    "description": "Client • draw.scroll(id, x, y, width, height, contentHeight)"
-  },
-  "Client • draw.slider(id, x, y, width, height, value)": {
-    "scope": "luau,lua",
-    "prefix": "draw.slider",
-    "body": "draw.slider(${1:id}, ${2:x}, ${3:y}, ${4:width}, ${5:height}, ${6:value})$0",
-    "description": "Client • draw.slider(id, x, y, width, height, value)"
-  },
-  "Client • draw.text(x, y, text, size, color)": {
-    "scope": "luau,lua",
-    "prefix": "draw.text",
-    "body": "draw.text(${1:x}, ${2:y}, ${3:text}, ${4:size}, ${5:color})$0",
-    "description": "Client • draw.text(x, y, text, size, color)"
-  },
-  "Client • draw.textInput(id, x, y, width, height, value)": {
-    "scope": "luau,lua",
-    "prefix": "draw.textInput",
-    "body": "draw.textInput(${1:id}, ${2:x}, ${3:y}, ${4:width}, ${5:height}, ${6:value})$0",
-    "description": "Client • draw.textInput(id, x, y, width, height, value)"
-  },
-  "Client • draw.tooltip(x, y, text)": {
-    "scope": "luau,lua",
-    "prefix": "draw.tooltip",
-    "body": "draw.tooltip(${1:x}, ${2:y}, ${3:text})$0",
-    "description": "Client • draw.tooltip(x, y, text)"
-  },
   "Server • ecs.delete(name)": {
     "scope": "luau,lua",
     "prefix": "ecs.delete",
@@ -695,12 +581,6 @@
     "body": "input.value(${1:name})$0",
     "description": "Client • input.value(name)"
   },
-  "Server • inventory.defineGrid(id, options)": {
-    "scope": "luau,lua",
-    "prefix": "inventory.defineGrid",
-    "body": "inventory.defineGrid(${1:id}, ${2:options})$0",
-    "description": "Server • inventory.defineGrid(id, options)"
-  },
   "Server • landscape.alignToGround(visual)": {
     "scope": "luau,lua",
     "prefix": "landscape.alignToGround",
@@ -719,11 +599,11 @@
     "body": "landscape.place(${1:model}, ${2:x}, ${3:y}, ${4:z}, ${5:yaw}, ${6:scale}, ${7:options})$0",
     "description": "Server • landscape.place(model, x, y, z, yaw?, scale?, options?)"
   },
-  "Server • loot.spawn(title, model, x, z, items, seconds)": {
+  "Server • loot.spawn(title, model, x, z, entries, seconds)": {
     "scope": "luau,lua",
     "prefix": "loot.spawn",
-    "body": "loot.spawn(${1:title}, ${2:model}, ${3:x}, ${4:z}, ${5:items}, ${6:seconds})$0",
-    "description": "Server • loot.spawn(title, model, x, z, items, seconds)"
+    "body": "loot.spawn(${1:title}, ${2:model}, ${3:x}, ${4:z}, ${5:entries}, ${6:seconds})$0",
+    "description": "Server • loot.spawn(title, model, x, z, entries, seconds)"
   },
   "Both • math.abs(x)": {
     "scope": "luau,lua",
@@ -1337,11 +1217,11 @@
     "body": "player:cancelTimer(${1:name})$0",
     "description": "Server • player:cancelTimer(name)"
   },
-  "Server • player:count(item)": {
+  "Server • player:commit(request)": {
     "scope": "luau,lua",
-    "prefix": "player:count",
-    "body": "player:count(${1:item})$0",
-    "description": "Server • player:count(item)"
+    "prefix": "player:commit",
+    "body": "player:commit(${1:request})$0",
+    "description": "Server • player:commit(request)"
   },
   "Server • player:damage(amount, source?, kind?)": {
     "scope": "luau,lua",
@@ -1355,23 +1235,17 @@
     "body": "player:delete(${1:name})$0",
     "description": "Server • player:delete(name)"
   },
+  "Server • player:editStorage(view, action, data)": {
+    "scope": "luau,lua",
+    "prefix": "player:editStorage",
+    "body": "player:editStorage(${1:view}, ${2:action}, ${3:data})$0",
+    "description": "Server • player:editStorage(view, action, data)"
+  },
   "Server • player:entity()": {
     "scope": "luau,lua",
     "prefix": "player:entity",
     "body": "player:entity()$0",
     "description": "Server • player:entity()"
-  },
-  "Server • player:equipItem(item)": {
-    "scope": "luau,lua",
-    "prefix": "player:equipItem",
-    "body": "player:equipItem(${1:item})$0",
-    "description": "Server • player:equipItem(item)"
-  },
-  "Server • player:exchange(take, produce)": {
-    "scope": "luau,lua",
-    "prefix": "player:exchange",
-    "body": "player:exchange(${1:take}, ${2:produce})$0",
-    "description": "Server • player:exchange(take, produce)"
   },
   "Server • player:exitVehicle()": {
     "scope": "luau,lua",
@@ -1391,12 +1265,6 @@
     "body": "player:getNetworkVariable(${1:name}, ${2:default})$0",
     "description": "Both • player:getNetworkVariable(name, default?)"
   },
-  "Server • player:giveItem(kind, equip?)": {
-    "scope": "luau,lua",
-    "prefix": "player:giveItem",
-    "body": "player:giveItem(${1:kind}, ${2:equip})$0",
-    "description": "Server • player:giveItem(kind, equip?)"
-  },
   "Server • player:heal(amount)": {
     "scope": "luau,lua",
     "prefix": "player:heal",
@@ -1408,12 +1276,6 @@
     "prefix": "player:inside",
     "body": "player:inside(${1:id})$0",
     "description": "Server • player:inside(id)"
-  },
-  "Server • player:inventory(grid?)": {
-    "scope": "luau,lua",
-    "prefix": "player:inventory",
-    "body": "player:inventory(${1:grid})$0",
-    "description": "Server • player:inventory(grid?)"
   },
   "Server • player:isDown(key)": {
     "scope": "luau,lua",
@@ -1438,12 +1300,6 @@
     "prefix": "player:migrate",
     "body": "player:migrate(${1:version}, ${2:fn})$0",
     "description": "Server • player:migrate(version, fn)"
-  },
-  "Server • player:moveItem(item, slot, x, y, rotated)": {
-    "scope": "luau,lua",
-    "prefix": "player:moveItem",
-    "body": "player:moveItem(${1:item}, ${2:slot}, ${3:x}, ${4:y}, ${5:rotated})$0",
-    "description": "Server • player:moveItem(item, slot, x, y, rotated)"
   },
   "Server • player:networkComponent(name, audience?)": {
     "scope": "luau,lua",
@@ -1492,12 +1348,6 @@
     "prefix": "player:remaining",
     "body": "player:remaining(${1:id})$0",
     "description": "Server • player:remaining(id)"
-  },
-  "Server • player:removeItem(item)": {
-    "scope": "luau,lua",
-    "prefix": "player:removeItem",
-    "body": "player:removeItem(${1:item})$0",
-    "description": "Server • player:removeItem(item)"
   },
   "Server • player:removeNetworkVisibility(players)": {
     "scope": "luau,lua",
@@ -1558,12 +1408,6 @@
     "prefix": "player:spawnActor",
     "body": "player:spawnActor(${1:kind}, ${2:x}, ${3:z}, ${4:follow})$0",
     "description": "Server • player:spawnActor(kind, x, z, follow)"
-  },
-  "Server • player:spawnItem(kind, equip?)": {
-    "scope": "luau,lua",
-    "prefix": "player:spawnItem",
-    "body": "player:spawnItem(${1:kind}, ${2:equip})$0",
-    "description": "Server • player:spawnItem(kind, equip?)"
   },
   "Server • player:summon(kind, x, z, follow)": {
     "scope": "luau,lua",
@@ -1793,18 +1637,6 @@
     "body": "type(${1:value})$0",
     "description": "Both • type(value)"
   },
-  "Client • ui.close()": {
-    "scope": "luau,lua",
-    "prefix": "ui.close",
-    "body": "ui.close()$0",
-    "description": "Client • ui.close()"
-  },
-  "Client • ui.hide(element)": {
-    "scope": "luau,lua",
-    "prefix": "ui.hide",
-    "body": "ui.hide(${1:element})$0",
-    "description": "Client • ui.hide(element)"
-  },
   "Client • ui.hideHud()": {
     "scope": "luau,lua",
     "prefix": "ui.hideHud",
@@ -1817,17 +1649,23 @@
     "body": "ui.interaction(${1:id}, ${2:text})$0",
     "description": "Client • ui.interaction(id, text)"
   },
-  "Client • ui.open(menu)": {
+  "Client • ui.receive(name, handler)": {
     "scope": "luau,lua",
-    "prefix": "ui.open",
-    "body": "ui.open(${1:menu})$0",
-    "description": "Client • ui.open(menu)"
+    "prefix": "ui.receive",
+    "body": "ui.receive(${1:name}, ${2:handler})$0",
+    "description": "Client • ui.receive(name, handler)"
   },
-  "Client • ui.takeLoot(id)": {
+  "Client • ui.send(name, payload)": {
     "scope": "luau,lua",
-    "prefix": "ui.takeLoot",
-    "body": "ui.takeLoot(${1:id})$0",
-    "description": "Client • ui.takeLoot(id)"
+    "prefix": "ui.send",
+    "body": "ui.send(${1:name}, ${2:payload})$0",
+    "description": "Client • ui.send(name, payload)"
+  },
+  "Client • ui.storage()": {
+    "scope": "luau,lua",
+    "prefix": "ui.storage",
+    "body": "ui.storage()$0",
+    "description": "Client • ui.storage()"
   },
   "Both • vec2.add(a, b)": {
     "scope": "luau,lua",
@@ -2069,6 +1907,12 @@
     "body": "world.after(${1:id}, ${2:seconds}, ${3:callback})$0",
     "description": "Both • world.after(id, seconds, callback)"
   },
+  "Server • world.array()": {
+    "scope": "luau,lua",
+    "prefix": "world.array",
+    "body": "world.array()$0",
+    "description": "Server • world.array()"
+  },
   "Server • world.body(index)": {
     "scope": "luau,lua",
     "prefix": "world.body",
@@ -2116,6 +1960,12 @@
     "prefix": "world.getLocation",
     "body": "world.getLocation(${1:name})$0",
     "description": "Server • world.getLocation(name)"
+  },
+  "Server • world.handle()": {
+    "scope": "luau,lua",
+    "prefix": "world.handle",
+    "body": "world.handle()$0",
+    "description": "Server • world.handle()"
   },
   "Both • world.log(message)": {
     "scope": "luau,lua",
@@ -2170,5 +2020,11 @@
     "prefix": "world.time",
     "body": "world.time()$0",
     "description": "Both • world.time()"
+  },
+  "Server • world.uid()": {
+    "scope": "luau,lua",
+    "prefix": "world.uid",
+    "body": "world.uid()$0",
+    "description": "Server • world.uid()"
   }
 }
