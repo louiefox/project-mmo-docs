@@ -110,7 +110,6 @@ In `scripts/server/`, register listeners with `hook.Add(event, id, callback)`. A
 | `Update` | `dt` | Before ECS systems and tool combat, with elapsed simulation seconds |
 | Player events | `player, subject` | After ECS systems. See [Events and subjects](#events-and-subjects). |
 | `Input` | `player, key, entity` | After player events, for validated presses of bound keys. Global keys pass nil for the entity. |
-| `Request` | `player, name, data` | Fallback for client messages without a matching [network receiver](#network-messages). |
 | `TriggerEnter`, `TriggerStay`, `TriggerLeave` | `triggerId, other` | After ECS systems and queued player actions. See [Trigger volumes](#trigger-volumes). |
 
 Listeners run in registration order. Reusing an ID replaces that listener in place. Use `hook.Remove(event, id)` to unsubscribe. Removals take effect immediately and new callbacks start on the next dispatch. Outside `Step`, a non-nil return, including false, stops the remaining listeners for that event. `hook.Run("Harvested", player)` dispatches a custom event and returns the first non-nil result. Only the engine can dispatch built-in events.
@@ -335,7 +334,10 @@ end)
 
 hook.Add("Click", "Ledger.click", function(menu, button)
     if menu ~= "ledger" then return end
-    if button == "mill" then net.send("mill") end
+    if button == "mill" then
+        net.start("mill")
+        net.send()
+    end
     if button == "close" then ui.close() end
 end)
 ```
@@ -344,38 +346,61 @@ Use `draw.button(id, x, y, width, height, label, fill, textColor, enabled)` for 
 
 ### Network messages
 
-Client scripts can call `net.send(name, data?)` from any callback, including a key press or menu click. The server supplies the sending player to `net.receive`. Validate the payload, location, permissions and cost on the server before changing game state.
+Call `net.start(name)`, write values in order, then call `net.send()` on the client. The server calls `net.send(player)` or `net.send(players)` with a dense array of current players. Use `net.send(net.players())` to reach everyone, or pass the player array from `Step` to reach its participants. Duplicate recipients receive one copy. An empty array sends to nobody.
+
+Register `net.receive(name, callback)` on the receiving side. Its first argument is the payload length in **bits**. On the server the second argument is the player who sent it. The host supplies this player. A player referenced in the payload is never proof of who sent the message.
 
 ```luau
 -- scripts/client/vendor.luau
 local purchased = false
-net.receive("vendor_result", function(data)
-    purchased = data.ok
+net.receive("vendor_result", function(bits)
+    if bits == 1 then purchased = net.readBool() end
 end)
 
 hook.Add("Input", "Vendor.buy", function(key, pressed)
-    if key == "B" and pressed then net.send("vendor_buy", {item = "torch"}) end
+    if key ~= "B" or not pressed then return end
+    net.start("vendor_buy")
+    net.writeString("torch")
+    net.writeUInt(1, 4)
+    net.send()
 end)
 ```
 
 ```luau
 -- scripts/server/vendor.luau
-net.receive("vendor_buy", function(player, data)
-    if data.item ~= "torch" or not player:inside("vendor") then return end
-    local ok = player:exchange({wood = 2}, {torch = 1})
-    net.send(player, "vendor_result", {ok = ok})
+net.receive("vendor_buy", function(bits, player)
+    if bits ~= 60 then return end
+    local item = net.readString()
+    local quantity = net.readUInt(4)
+    local ok = item == "torch" and quantity == 1
+        and player.hp > 0 and not player.session_blocked
+        and player:inside("vendor")
+        and player:exchange({wood = 2}, {torch = 1})
+    net.start("vendor_result")
+    net.writeBool(ok)
+    net.send(player)
 end)
 ```
 
-Use `net.send(player, name, data?)` for one player or `net.broadcast(name, data?)` for all available players. The client receives just the payload. Omitting data sends an empty table. Each side keeps one receiver per name. Registering it again replaces the previous callback. Use a quoted name in client registrations. An inline function or a named local function works.
+Messages reach registered receivers regardless of health, seating, open inventory or profile status. Each receiver decides which actions to accept. Check `player.hp`, `player.seated`, `player.inventory_open`, `player.session_blocked`, permissions, range, cost and timing as appropriate. Profile mutations remain locked while loading or settling a trade. Bound gameplay keys have separate rules.
 
-Names and field keys are case-sensitive and use 1–64 ASCII letters, digits, underscores or hyphens. A payload is a flat table of up to 12 fields. Values can be booleans, finite numbers with absolute value at most 1e12 or strings up to 128 UTF-8 bytes.
+Use the matching read for each write in the same order. Integer widths and optional color alpha must agree on both sides. Read all inputs and validate them before applying changes. Invalid reads raise an error in that callback.
 
-Client `net.send` returns true when the local validation and rate checks pass. Delivery is best effort. Named messages allow 30 per second per player with bursts of six across all names. The server requires a living player on foot with inventory closed. Without a matching server receiver, the fallback `Request(player, name, data)` hook allows five requests per second per player. Neither limit applies to bound keys.
+| Write and read suffix | Value and encoding |
+| --- | --- |
+| `Bool`, `Bit` | One bit for a boolean or the integer 0 or 1. |
+| `UInt`, `Int` | Unsigned or signed integer. Pass a width of 1–32 bits to both calls, for example `net.writeInt(-3, 8)` and `net.readInt(8)`. |
+| `Float`, `Double` | Finite 32-bit or 64-bit number. |
+| `String` | UTF-8 bytes with a 16-bit byte length. |
+| `Data` | Raw bytes. Supply the byte count to both calls. On the client each character represents one byte from 0 through 255. |
+| `Vector`, `Normal`, `Angle` | Three floats. Vectors and normals use x, y, z. Writing a normal normalizes a nonzero vector. Angles use pitch, yaw and optional roll in radians. |
+| `Color` | Byte fields r, g, b, a. Alpha defaults to 255. Pass false on both sides to omit it. |
+| `Entity` | Entity ID as a string. Reading resolves a current local entity or nil. |
+| `Table`, `Type` | Length-prefixed JSON. Tables support three levels of field maps or dense arrays, 12 fields per map, 64 entries total, manifest-style keys, strings up to 128 UTF-8 bytes and numbers up to 1e12 in magnitude. Type also accepts a primitive or nil. |
 
-For correlated replies, `net.request("inspect", {id = target})` returns a local request ID or nil. The server receiver gets `data.requestId` and can call `player:reply(data, {ok = true})`. Reserve one field in each direction for the ID. The client receives `Response(requestId, data)`.
+Names use 1–64 case-sensitive ASCII letters, digits, underscores or hyphens. Use quoted names in client registrations. Registering the same name replaces its callback. No separate name registration is required. Starting a new message replaces unfinished writes. An empty message is valid.
 
-`player:send` and `world.send` also deliver to named client receivers. The client still runs the generic `Message(name, data)` hook for each message. Clients deduplicate messages by sequence number. The last 16 messages remain in snapshots for up to two seconds. Use `Step` data for state that clients must recover.
+Delivery is best effort. A successful send means local submission. Each message holds up to 8 KiB of packed data. The host queues up to 32 incoming messages per sender and dispatches up to eight per simulation step across senders in rotation. New arrivals to a full queue are discarded. Clients deduplicate the last 16 outgoing messages per recipient, retained in snapshots for up to two seconds. Use `Step` data for state clients must recover.
 
 ### World-space panels
 

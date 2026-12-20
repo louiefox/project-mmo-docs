@@ -1037,11 +1037,101 @@
     "body": "mobs.spawn(${1:kind}, ${2:x}, ${3:z})$0",
     "description": "Server • mobs.spawn(kind, x, z)"
   },
-  "Server • net.broadcast(name, data?)": {
+  "Server • net.players()": {
     "scope": "luau,lua",
-    "prefix": "net.broadcast",
-    "body": "net.broadcast(${1:name}, ${2:data})$0",
-    "description": "Server • net.broadcast(name, data?)"
+    "prefix": "net.players",
+    "body": "net.players()$0",
+    "description": "Server • net.players()"
+  },
+  "Both • net.readAngle()": {
+    "scope": "luau,lua",
+    "prefix": "net.readAngle",
+    "body": "net.readAngle()$0",
+    "description": "Both • net.readAngle()"
+  },
+  "Both • net.readBit()": {
+    "scope": "luau,lua",
+    "prefix": "net.readBit",
+    "body": "net.readBit()$0",
+    "description": "Both • net.readBit()"
+  },
+  "Both • net.readBool()": {
+    "scope": "luau,lua",
+    "prefix": "net.readBool",
+    "body": "net.readBool()$0",
+    "description": "Both • net.readBool()"
+  },
+  "Both • net.readColor(alpha?)": {
+    "scope": "luau,lua",
+    "prefix": "net.readColor",
+    "body": "net.readColor(${1:alpha})$0",
+    "description": "Both • net.readColor(alpha?)"
+  },
+  "Both • net.readData(bytes)": {
+    "scope": "luau,lua",
+    "prefix": "net.readData",
+    "body": "net.readData(${1:bytes})$0",
+    "description": "Both • net.readData(bytes)"
+  },
+  "Both • net.readDouble()": {
+    "scope": "luau,lua",
+    "prefix": "net.readDouble",
+    "body": "net.readDouble()$0",
+    "description": "Both • net.readDouble()"
+  },
+  "Both • net.readEntity()": {
+    "scope": "luau,lua",
+    "prefix": "net.readEntity",
+    "body": "net.readEntity()$0",
+    "description": "Both • net.readEntity()"
+  },
+  "Both • net.readFloat()": {
+    "scope": "luau,lua",
+    "prefix": "net.readFloat",
+    "body": "net.readFloat()$0",
+    "description": "Both • net.readFloat()"
+  },
+  "Both • net.readInt(bits)": {
+    "scope": "luau,lua",
+    "prefix": "net.readInt",
+    "body": "net.readInt(${1:bits})$0",
+    "description": "Both • net.readInt(bits)"
+  },
+  "Both • net.readNormal()": {
+    "scope": "luau,lua",
+    "prefix": "net.readNormal",
+    "body": "net.readNormal()$0",
+    "description": "Both • net.readNormal()"
+  },
+  "Both • net.readString()": {
+    "scope": "luau,lua",
+    "prefix": "net.readString",
+    "body": "net.readString()$0",
+    "description": "Both • net.readString()"
+  },
+  "Both • net.readTable()": {
+    "scope": "luau,lua",
+    "prefix": "net.readTable",
+    "body": "net.readTable()$0",
+    "description": "Both • net.readTable()"
+  },
+  "Both • net.readType()": {
+    "scope": "luau,lua",
+    "prefix": "net.readType",
+    "body": "net.readType()$0",
+    "description": "Both • net.readType()"
+  },
+  "Both • net.readUInt(bits)": {
+    "scope": "luau,lua",
+    "prefix": "net.readUInt",
+    "body": "net.readUInt(${1:bits})$0",
+    "description": "Both • net.readUInt(bits)"
+  },
+  "Both • net.readVector()": {
+    "scope": "luau,lua",
+    "prefix": "net.readVector",
+    "body": "net.readVector()$0",
+    "description": "Both • net.readVector()"
   },
   "Both • net.receive(name, callback)": {
     "scope": "luau,lua",
@@ -1049,23 +1139,113 @@
     "body": "net.receive(${1:name}, ${2:callback})$0",
     "description": "Both • net.receive(name, callback)"
   },
-  "Client • net.request(name, data)": {
-    "scope": "luau,lua",
-    "prefix": "net.request",
-    "body": "net.request(${1:name}, ${2:data})$0",
-    "description": "Client • net.request(name, data)"
-  },
-  "Client • net.send(name, data?)": {
+  "Client • net.send()": {
     "scope": "luau,lua",
     "prefix": "net.send",
-    "body": "net.send(${1:name}, ${2:data})$0",
-    "description": "Client • net.send(name, data?)"
+    "body": "net.send()$0",
+    "description": "Client • net.send()"
   },
-  "Server • net.send(player, name, data?)": {
+  "Server • net.send(playerOrPlayers)": {
     "scope": "luau,lua",
     "prefix": "net.send",
-    "body": "net.send(${1:player}, ${2:name}, ${3:data})$0",
-    "description": "Server • net.send(player, name, data?)"
+    "body": "net.send(${1:playerOrPlayers})$0",
+    "description": "Server • net.send(playerOrPlayers)"
+  },
+  "Both • net.start(name)": {
+    "scope": "luau,lua",
+    "prefix": "net.start",
+    "body": "net.start(${1:name})$0",
+    "description": "Both • net.start(name)"
+  },
+  "Both • net.writeAngle(angle)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeAngle",
+    "body": "net.writeAngle(${1:angle})$0",
+    "description": "Both • net.writeAngle(angle)"
+  },
+  "Both • net.writeBit(value)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeBit",
+    "body": "net.writeBit(${1:value})$0",
+    "description": "Both • net.writeBit(value)"
+  },
+  "Both • net.writeBool(value)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeBool",
+    "body": "net.writeBool(${1:value})$0",
+    "description": "Both • net.writeBool(value)"
+  },
+  "Both • net.writeColor(color, alpha?)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeColor",
+    "body": "net.writeColor(${1:color}, ${2:alpha})$0",
+    "description": "Both • net.writeColor(color, alpha?)"
+  },
+  "Both • net.writeData(data, bytes)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeData",
+    "body": "net.writeData(${1:data}, ${2:bytes})$0",
+    "description": "Both • net.writeData(data, bytes)"
+  },
+  "Both • net.writeDouble(value)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeDouble",
+    "body": "net.writeDouble(${1:value})$0",
+    "description": "Both • net.writeDouble(value)"
+  },
+  "Both • net.writeEntity(entity)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeEntity",
+    "body": "net.writeEntity(${1:entity})$0",
+    "description": "Both • net.writeEntity(entity)"
+  },
+  "Both • net.writeFloat(value)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeFloat",
+    "body": "net.writeFloat(${1:value})$0",
+    "description": "Both • net.writeFloat(value)"
+  },
+  "Both • net.writeInt(value, bits)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeInt",
+    "body": "net.writeInt(${1:value}, ${2:bits})$0",
+    "description": "Both • net.writeInt(value, bits)"
+  },
+  "Both • net.writeNormal(normal)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeNormal",
+    "body": "net.writeNormal(${1:normal})$0",
+    "description": "Both • net.writeNormal(normal)"
+  },
+  "Both • net.writeString(text)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeString",
+    "body": "net.writeString(${1:text})$0",
+    "description": "Both • net.writeString(text)"
+  },
+  "Both • net.writeTable(value)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeTable",
+    "body": "net.writeTable(${1:value})$0",
+    "description": "Both • net.writeTable(value)"
+  },
+  "Both • net.writeType(value)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeType",
+    "body": "net.writeType(${1:value})$0",
+    "description": "Both • net.writeType(value)"
+  },
+  "Both • net.writeUInt(value, bits)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeUInt",
+    "body": "net.writeUInt(${1:value}, ${2:bits})$0",
+    "description": "Both • net.writeUInt(value, bits)"
+  },
+  "Both • net.writeVector(vector)": {
+    "scope": "luau,lua",
+    "prefix": "net.writeVector",
+    "body": "net.writeVector(${1:vector})$0",
+    "description": "Both • net.writeVector(vector)"
   },
   "Server • other:entity()": {
     "scope": "luau,lua",
@@ -1247,12 +1427,6 @@
     "body": "player:removeItem(${1:item})$0",
     "description": "Server • player:removeItem(item)"
   },
-  "Server • player:reply(request, data)": {
-    "scope": "luau,lua",
-    "prefix": "player:reply",
-    "body": "player:reply(${1:request}, ${2:data})$0",
-    "description": "Server • player:reply(request, data)"
-  },
   "Server • player:respawn()": {
     "scope": "luau,lua",
     "prefix": "player:respawn",
@@ -1276,12 +1450,6 @@
     "prefix": "player:selectTargets",
     "body": "player:selectTargets(${1:players}, ${2:predicate})$0",
     "description": "Server • player:selectTargets(players, predicate)"
-  },
-  "Server • player:send(name, data)": {
-    "scope": "luau,lua",
-    "prefix": "player:send",
-    "body": "player:send(${1:name}, ${2:data})$0",
-    "description": "Server • player:send(name, data)"
   },
   "Server • player:setActiveTool(slot)": {
     "scope": "luau,lua",
@@ -1894,12 +2062,6 @@
     "prefix": "world.remaining",
     "body": "world.remaining(${1:id})$0",
     "description": "Both • world.remaining(id)"
-  },
-  "Server • world.send(name, data)": {
-    "scope": "luau,lua",
-    "prefix": "world.send",
-    "body": "world.send(${1:name}, ${2:data})$0",
-    "description": "Server • world.send(name, data)"
   },
   "Server • world.spherecast(from, to, radius, options?)": {
     "scope": "luau,lua",
