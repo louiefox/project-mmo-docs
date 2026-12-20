@@ -233,13 +233,17 @@ In `scripts/client/`, register callbacks with `hook.Add(event, id, callback)`. T
 | `Draw` | None | Each HUD redraw. Registering a drawing listener requests a redraw each active frame. |
 | `DrawMenu` | `menu` | Draw the open menu in place of the gameplay HUD. |
 | `Click` | `menu, button` | Left mouse press and release on the same enabled menu button. |
+| `DrawCursor` | `menu` | Draw the world menu pointer after its controls. |
+| `Dialogue` | `npc` | A nearby NPC was addressed with the default dialogue disabled. |
+| `Loot` | `loot` | The player requested nearby loot with the default loot panel disabled. |
+| `DrawTransition` | `trip` | Draw portal travel when the world replaces the default transition. |
 | `DrawWorld` | `entity` | Draw a camera-facing panel on a nearby entity with a `Position` component. |
 
-Drawing and updates continue while driving and while receiving per-player data during respawn. Gameplay key listeners run on foot. Opening a menu, entering chat or losing focus releases held keys. Input listeners can observe letters, digits, arrows, Shift and Space. Server input bindings still process gameplay independently.
+Drawing and updates continue while driving and while receiving per-player data during respawn. Gameplay key listeners run on foot. Opening a menu, entering chat or losing focus releases held keys. Input listeners can observe letters except the voice keys V and M, digits, arrows, Shift and Space. Server input bindings still process gameplay independently.
 
 `view.player` exposes `id, name, x, y, z, vx, vy, vz, hp, maxHp, seated, vehicle` from the local snapshot. `camera.project(x,y,z)` returns screen coordinates and `visible`. Use `input.bind("inspect","Mouse2")` and `Action(name, pressed)` for local bindings. Mouse buttons are `Mouse1` to `Mouse3`. `audio.play("clip")` plays a listed sound locally, at most once per 80 ms.
 
-During `Render`, call `scene.model(id, model, x, y, z, yaw)` each frame to place up to 16 local models of up to 64 parts. `scene.burst(x,y,z,color)` creates a short particle effect. `ui.hide("pack")` hides a HUD element for the frame. Other names include `voice`, `progress`, `interaction`, `flight` and `quests`.
+During `Render`, call `scene.model(id, model, x, y, z, yaw)` each frame to place up to 16 local models of up to 64 parts. `scene.burst(x,y,z,color)` creates a short particle effect. `ui.hide("pack")` hides a HUD element for the frame. The [world UI settings](#players-and-hud) list the supported names.
 
 The following listeners share a timer. The reticle keeps drawing even when the prompt listener returns early.
 
@@ -309,11 +313,11 @@ The client accepts a bounded Luau subset with inline and named local callbacks, 
 
 On the client, `ecs.find(id)` looks up a replicated entity, map placement, portal, visible actor or active tool. Use `for _, e in ipairs(ecs.query({"Position","Trigger"})) do ... end` to enumerate trigger entities.
 
-`view.target` contains the focused entity's components, `id` and horizontal `distance`, or nil. The local player also has `view.data`, `view.items`, `view.saved`, `view.now`, `view.width` and `view.height`. Drawing uses pixel coordinates from the top left and RGB or RGBA hex colors. Up to 64 calls can draw per frame with `draw.text(x,y,text,size,color)`, `draw.rect(x,y,width,height,color)`, `draw.line(x1,y1,x2,y2,color)` and `draw.circle(x,y,radius,color)`.
+`view.target` contains the focused entity's components, `id` and horizontal `distance`, or nil. The local player also has `view.data`, `view.items`, `view.saved`, `view.now`, `view.width` and `view.height`. Drawing uses pixel coordinates from the top left and RGB or RGBA hex colors. The shared screen budget is 192 units per pass. Progress bars and tooltips cost two units. `draw.paragraph(x,y,width,text,size,color,lines)` wraps up to 1,024 characters and reserves one unit per requested line (1–12). Single-unit calls include `draw.text(x,y,text,size,color)`, `draw.rect(x,y,width,height,color)`, `draw.line(x1,y1,x2,y2,color)` and `draw.circle(x,y,radius,color)`.
 
 ### Menus and buttons
 
-Call `ui.open("ledger")` from `Start` on foot, a key press or a button click. Register a `DrawMenu` listener first. While the menu is open, the pointer controls the menu and gameplay input stops. Simulation and client updates continue. Escape always closes the menu. Use `view.menu`, `view.mouseX` and `view.mouseY` for custom rendering.
+Call `ui.open("ledger")` from `Start` on foot, a key press, a button click, `Interact`, `Dialogue` or `Loot`. Register a `DrawMenu` listener first. While the menu is open, the pointer controls the menu and gameplay input stops. Simulation and client updates continue. Escape always closes the menu. Use `view.menu`, `view.mouseX` and `view.mouseY` for custom rendering.
 
 ```luau
 hook.Add("Input", "Ledger.open", function(key, pressed)
@@ -681,7 +685,18 @@ List `player.json` to override any of these defaults. Times are in seconds.
 | `regen_delay` | 4, range 0–300 |
 | `regen_per_second` | 5, integer 0–60 |
 
-In `hud.json` use `progress`, `quests`, `flight`, `interaction` and `pack`. Each widget can set `offset` as two signed 16-bit pixel offsets, `label` up to 60 bytes, `color` and `hidden`. Use a client `Draw` listener for custom HUD elements.
+Worlds inherit the client gameplay UI by default. Set `{"defaults": false}` in `hud.json` to remove all default gameplay visuals and the pack click target, even while a shared screen is open. A world can leave the screen empty or use its client scripts to draw replacements. The client always owns Escape, Tab, chat, voice controls and badges, character creation, performance and errors. The initial connection screen appears before world scripts load.
+
+With defaults enabled, individual elements accept `{"hidden": true}`. The element names are `progress`, `flight`, `interaction`, `pack`, `crosshair`, `cursor`, `labels`, `dialogue`, `loot`, `notices` and `transition`. The first four also support two signed 16-bit pixel offsets in `offset`, a `label` of up to 60 bytes and a six-digit RGB `color`. Older `quests` entries are ignored. The Render hook can call `ui.hide(name)` or `ui.hideHud()` for a single frame.
+
+| Client data | Fields |
+| --- | --- |
+| `view.hud` | `hp`, `maxHp`, `level`, `xp`, `goal`, `coins` (negative until known), `aiming`, `interaction`, `notice`, `reward` and `updated`. Vehicle data includes `driving`, `altitude` (negative outside flight), `speed` and `climb` in m/s, `tiltX` and `tiltZ`. |
+| `view.hud.action` | Empty or a selected `kind` (npc, vehicle, pilot, entity or loot), `id` and `name`. Pilots also have `landed` and `blocked`. |
+| `view.labels` | Up to 48 visible labels with `kind`, `id`, `text`, screen `x` and `y`, RGB `color`, `hp` and `maxHp`. A zero maximum means no health information. |
+| `view.dialogue` | NPC `id`, `title`, `greeting` and `choices` with `title` and `reply`. Open a menu during `Dialogue` to keep the conversation active while in reach. |
+| `view.loot` | Open a menu during `Loot`. Once `loading` clears, the server supplies `title`, `seconds`, `body`, `feedback` and `items` with string `id`, `kind`, `name` and `slot`. A menu click can request one `ui.takeLoot(id)` or `ui.takeLoot("all")` for a body. Tab opens the full inventory for this loot. |
+| `DrawTransition(trip)` | Destination name in `destination`, portal screen coordinates `x` and `y`, `elapsed` seconds, `arriving` and cover `progress` from 0 to 1. |
 
 ```json
 {
@@ -865,7 +880,7 @@ end)
 
 ### Global quests and rewards
 
-The host tracks daily and weekly quests across worlds. Only global quests grant account XP. Quest completions and level increases grant coins. Worlds can award items and maintain local counters. Players sell items through direct trades or marketplace listings.
+The host tracks daily and weekly quests across worlds. Players can view progress and reset times under Tab → Quests. Only global quests grant account XP. Quest completions and level increases grant coins. Worlds can award items and maintain local counters. Players sell items through direct trades or marketplace listings.
 
 ### Audio
 

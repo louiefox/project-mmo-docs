@@ -134,6 +134,8 @@
     "scene.light": "point options",
     "scene.decal": "point options",
     "draw.progress": "x y width height fraction background color",
+    "ui.takeLoot": "id",
+    "draw.paragraph": "x y width text size color lines",
     "draw.label": "x y width text size color alignment",
     "draw.clip": "x y width height",
     "draw.endClip": "",
