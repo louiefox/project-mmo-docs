@@ -225,6 +225,9 @@ In `scripts/client/`, register callbacks with `hook.Add(event, id, callback)`. T
 | Event | Callback arguments | Timing |
 | --- | --- | --- |
 | `Start` | None | Once after registration, before the first update |
+| `EntityCreated` | `entity` | A prop, living actor, player or vehicle enters the local replica, including the initial snapshot. Its network variables are already readable. |
+| `EntityRemoved` | `entity` | The last local record when the entity leaves visibility, dies (actors) or despawns. |
+| `NetworkVarChanged` | `entity, name, before, after` | A variable on an existing replica changes. Missing values are nil, including after access is revoked. |
 | `Snapshot` | `frame` | Each server snapshot, with its corresponding `view.data` |
 | `Render` | `dt` | Each rendered frame before the camera and gameplay controls are applied, with elapsed seconds |
 | `Update` | `dt` | Each active frame, with elapsed seconds |
@@ -310,7 +313,7 @@ Render effects accept an options record with `color`, `size` and `lifetime` in s
 
 The client accepts a bounded Luau subset with inline and named local callbacks, local declarations and assignment, local helper calls (eight arguments and eight nested calls), record literals, indexing, field access, arithmetic, concatenation, comparisons, boolean operators, conditionals, bounded `ipairs` loops and returns. Math functions include `math.min/max/clamp/floor/ceil/abs/sin/cos`, `math.lerp(a,b,t)`, `math.lerpAngle(a,b,t)` and `math.smoothstep(low,high,x)`. Use short unescaped strings. Arbitrary function calls and direct engine access are unavailable. The script loading section lists combined source limits. `draw.measure(text,size)` returns width and height. Use `draw.label` with left, center or right alignment, `draw.progress` with a 0–1 fraction, `draw.tooltip` and `draw.opacity`. Enclose drawing primitives in `draw.clip(x,y,w,h)` or `draw.scroll(id,x,y,w,h,contentHeight)` and `draw.endClip()`. Use canvas coordinates. Up to eight regions can overlay the HUD. Keep interactive widgets outside these regions.
 
-On the client, `ecs.find(id)` looks up a replicated entity, map placement, portal, visible actor or active tool. Use `for _, e in ipairs(ecs.query({"Position","Trigger"})) do ... end` to enumerate trigger entities.
+On the client, `ecs.find(id)` looks up a replicated entity, map placement, portal, visible actor, player, vehicle or active tool. Use `for _, e in ipairs(ecs.query({"Position","Trigger"})) do ... end` to enumerate trigger entities. Pass a numeric player ID or `"player:" .. id` for a player and `"vehicle:" .. id` for a vehicle.
 
 `view.target` contains the focused entity's components, `id` and horizontal `distance`, or nil. The local player also has `view.data`, `view.items`, `view.saved`, `view.now`, `view.width` and `view.height`. Drawing uses pixel coordinates from the top left and RGB or RGBA hex colors. The shared screen budget is 192 units per pass. Progress bars and tooltips cost two units. `draw.paragraph(x,y,width,text,size,color,lines)` wraps up to 1,024 characters and reserves one unit per requested line (1–12). Single-unit calls include `draw.text(x,y,text,size,color)`, `draw.rect(x,y,width,height,color)`, `draw.line(x1,y1,x2,y2,color)` and `draw.circle(x,y,radius,color)`.
 
@@ -343,6 +346,55 @@ end)
 ```
 
 Use `draw.button(id, x, y, width, height, label, fill, textColor, enabled)` for clickable menu buttons. `draw.imageButton`, `draw.slider` and `draw.textInput` take the same first five arguments followed by an icon ID, initial fraction or initial text. Use unique widget IDs. Read `view.values[id]` or handle `Change(menu, id, value)` and `Scroll(menu, direction)`.
+
+### Entity replication
+
+The server chooses which players receive each prop, actor, player or vehicle. Use the same methods on an entity or a player. By default everyone receives the entity, subject to the prefab's published components. Runtime rules and variables last for the session. Reapply them when restoring saved entities.
+
+```luau
+-- Server, when the team roster changes
+local function updateBeacon(beacon, captain, teammates)
+    beacon:setOwner(captain)
+    beacon:setNetworkVisibility(teammates)
+    beacon:setNetworkDistance(80)
+    beacon:networkComponent("Orders", "owner")
+    beacon:setNetworkVariable("active", true)
+    captain:setNetworkVariable("beacon", beacon, "owner")
+end
+```
+
+An audience can be a player, a dense player array, `"everyone"`, `"owner"` or `"server"`. An empty array and `"server"` both exclude all remote recipients. An owner is the player itself, a player designated by `OwnedBy` or `Owner`, or the vehicle pilot if there is no assignment. Player lists are copied at the call. Update the list when players join or switch teams.
+
+| Server method | Effect |
+| --- | --- |
+| `e:setNetworkVisibility(audience)` | Replace the audience and clear individual overrides. Omit the argument to restore everyone. |
+| `e:addNetworkVisibility(players)` and `e:removeNetworkVisibility(players)` | Include or exclude one player or an array without replacing the rest of the audience. The last override for each player wins. |
+| `e:setNetworkDistance(distance)` | Limit visibility to a nonnegative XZ radius in map units. Omit the distance to remove the limit. |
+| `e:isNetworkVisibleTo(player)` | Check the visibility rules for a connected player. |
+| `e:networkComponent(name, audience)` | Override the component's default publication for this entity. Omit the audience to restore the default. Up to 32 rules per entity. |
+| `e:setNetworkVariable(name, value, audience)` | Set an independent value. The audience defaults to everyone on first assignment and stays unchanged on later writes unless supplied. Set the value to nil to delete it. |
+
+Showing an entity still respects distance and hidden parents. A player always receives their own character and the vehicle they are piloting. Components and variables can only reach viewers of the entity. Native identity and movement use entity visibility. Hiding Health masks live health from other viewers while preserving death and the local player's own HUD.
+
+On either side use `e:getNetworkVariable(name, default)`. On the client this also works on `view.player`. Values can be booleans, numbers, strings up to 128 bytes, vectors, nested records or dense arrays, and direct entity or player references. A reference resolves to a visible entity or the default. Each entity has 48 keys and an 8 KiB budget. A table value can have three levels and 64 entries in total, with at most 12 named fields per record.
+
+```luau
+-- Client
+local active = {}
+hook.Add("EntityCreated", "Beacon.enter", function(e)
+    if e:getNetworkVariable("active", false) then active[e.id] = true end
+end)
+hook.Add("NetworkVarChanged", "Beacon.update", function(e, name, before, after)
+    if name == "active" then active[e.id] = after end
+end)
+hook.Add("EntityRemoved", "Beacon.leave", function(e)
+    active[e.id] = nil
+end)
+```
+
+The server filters each player's initial snapshot and then sends changes against that player's last sent state. The client applies each delta in order and requests a fresh snapshot if its baseline is missing. Hooks describe the snapshots processed by the game. Several writes can appear as one change. Use network messages for individual events.
+
+Visibility controls replicated state. Physics, damage and triggers still run in the shared world. Keep private data out of map definitions, public components, explicit messages and other independently published data. Check permissions in server message handlers.
 
 ### Network messages
 
@@ -464,7 +516,7 @@ The subject is a string. An empty subject is `""`.
 
 `Leave(id, name)` runs on disconnect. Remove session state keyed by player ID here. `Damaged(player, kind, details)` includes `details.source` and `details.amount`. Use `player:damage(amount, source, kind)` or `entity:damage(amount, source, kind)` for scripted damage, optionally supplying the source entity and a damage type ID. Actors and vehicles with health support `ecs.on("Damaged", names, function(entity, source, amount) ... end)`. `player:push(x,y,z)` sets on-foot velocity with each component between -60 and 60.
 
-Player and vehicle entities support server-only components for the session or vehicle lifetime (24 components, 4 KiB). Read `Position` and `Velocity` on both. `Vehicle` includes `id, kind, pilot, pitch, roll, vx, vy, vz` and optional `vacant_seconds`. Set `Boarding` with `locked=true` or a numeric `player` allowlist entry. Keep team membership in custom components or Luau tables. Use `selectTargets` for players and `actor:setTargets(entities)` for actors.
+Player and vehicle entities support custom components that are private by default. Publish individual components with `networkComponent`. Components last for the session or vehicle lifetime (24 components, 4 KiB). Read `Position` and `Velocity` on both. `Vehicle` includes `id, kind, pilot, pitch, roll, vx, vy, vz` and optional `vacant_seconds`. Set `Boarding` with `locked=true` or a numeric `player` allowlist entry. Keep team membership in custom components or Luau tables. Use `selectTargets` for players and `actor:setTargets(entities)` for actors.
 
 ### Player and world
 
