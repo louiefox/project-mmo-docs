@@ -250,7 +250,7 @@ Use `hook.Run("LampChanged", value)` to dispatch a custom event with up to eight
 
 ### Client utilities
 
-Use `world.after`, `world.every`, `world.cancel`, `world.remaining(id)` and `world.time()` on either side in side-specific files. Client time advances with active updates. The client supports 64 timers and reports failures through script warnings. On the server `player:remaining(id)` reads a player timer. Missing timers return nil. Client `world.log(value)` emits a limited, deduplicated warning.
+Use `world.after`, `world.every`, `world.cancel`, `world.remaining(id)` and `world.time()` on either side in side-specific files. Client time advances with active updates. The client supports 64 timers and reports failures in the in-game console. On the server `player:remaining(id)` reads a player timer. Missing timers return nil. Client `world.log(value)` adds a warning to **Esc → Console**.
 
 During Update, offer a nearby interaction using `ui.interaction(entityId,label)` and listen for `Interact(id)`. Other view fields include `view.yaw`, `view.equipped`, `view.hit` and `view.storage`. Player poses include `cameraHeight`, `cameraSide`, `crouch`, `lean` and `sprinting`.
 
@@ -312,7 +312,7 @@ end)
 
 Use `ui.px(n)` or `ui.percent(n)` for dimensions, padding and gaps. Set `flexDirection` to `"column"` to stack children or set `display = "grid"` with a positive integer `columns`. A scroll container needs a bounded height. A meter takes numeric `value` and positive `maximum`. Colours use six or eight hexadecimal digits preceded by #. Widgets use the same icon IDs as decals. List `icons/heart.svg` or `icons/heart.png` in `world.json` under `files`, then use `image = "heart"`. For a custom font, list `fonts/display.ttf` and set `font = "display"`. Call `ui.overlay()` once to add projected labels and travel progress.
 
-Open menus from a permitted input or interaction. The HUD is passive. Escape and forced closure update `view.menu` and trigger `MenuChanged`. Here the Tab action requests personal storage after the host accepts the menu.
+Create menus at any time with `ui.menu`. Call `ui.openMenu` from any client callback, including a timer or network receiver, while the player is alive and the world is active. The HUD is passive. Escape and forced closure update `view.menu` and trigger `MenuChanged`. Here the Tab action requests personal storage after the host accepts the menu.
 
 ```luau
 local pack = ui.menu("inventory", {
@@ -340,6 +340,8 @@ end)
 A button has one `onPress` handler. Its `onHover` handler receives true when the pointer enters and false when it leaves. A drop target receives `onDrop({id, x, y})` from the source button’s `dragId`, formatted as `itemId:x:y` with integer offsets. Replace it on a recycled row or assign `nil` to release it. A field passes its current text to `onChange` and `onSubmit`. Keep a stable item ID in each callback and recheck the active container. `ui.destroy(panel)` invalidates the subtree and its pending callbacks. Never send handles or functions over the network.
 
 Use increasing request IDs for inventory and purchases. The server validates the action and returns its ID and result. Wait for confirmation and refresh an uncertain outcome before retrying. The shared `ui.inventory` helper takes a title and world functions for `open`, `request` and `feedback`. Its `update()` refreshes the visible rows from storage. See the Shooter gear script for the matching move and loot messages.
+
+An ordinary error in a client hook, timer, network receiver, widget handler or display builder stops that callback and logs an error in **Esc → Console**. Other callbacks continue. Changes made before the error remain in place. If startup fails or the execution budget runs out, world scripts stop. Open the console for details and use **Esc → Rejoin** to reload the world.
 
 The client script bundle is limited to 2 MiB. The runtime limits the live tree to 4096 widgets and 32 levels. Page large grids and keep callbacks small.
 
@@ -1105,7 +1107,7 @@ When a new world engine build is published, hosted sessions automatically reconn
 
 ### Diagnostics
 
-In the game, open **World diagnostic** or **Game menu → Last world report** when available. Select **Copy report for agent** and send the complete report with the change you intended. It can include the repository, revision, failed phase, filename and error details.
+Press **Esc** and open **Console** to inspect world diagnostics, client script errors and warnings. The top-left notice shows the counts for six seconds. The console keeps the 50 most recent distinct entries for the current world. Select **Copy log** to include the details in a bug report or **Clear** to start a fresh log. Check the text before sharing it. It can include the repository, revision, failed phase, filename and script output.
 
 | Report or symptom | What to check |
 | --- | --- |
