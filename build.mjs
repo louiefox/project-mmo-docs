@@ -58,6 +58,14 @@ const page = read('template.html')
   .replace('<!-- navigation -->', () => navigation)
   .replace('<!-- article -->', () => article);
 writeFileSync(join(output, 'index.html'), page);
+for (const file of ['terms', 'privacy']) {
+  const [heading, ...body] = read(file + '.md').split('\n');
+  const policy = read('policy.html')
+    .replaceAll('<!-- title -->', heading.slice(2))
+    .replace('<!-- file -->', file)
+    .replace('<!-- body -->', () => marked.parse(body.join('\n')));
+  writeFileSync(join(output, file + '.html'), policy);
+}
 for (const file of ['style.css', 'docs.js']) {
   copyFileSync(new URL(file, import.meta.url), join(output, file));
 }

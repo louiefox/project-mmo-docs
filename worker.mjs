@@ -1,6 +1,6 @@
 const base = '/mmo/docs/';
 const origin = 'https://louiefox.github.io/project-mmo-docs/';
-const files = new Set(['', 'style.css', 'docs.js', 'llms-full.txt', 'world.code-snippets', 'api.json']);
+const files = new Set(['', 'terms.html', 'privacy.html', 'style.css', 'docs.js', 'llms-full.txt', 'world.code-snippets', 'api.json']);
 
 export default {
   async fetch(request) {
