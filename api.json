@@ -163,7 +163,24 @@
     "scene.light": "point options",
     "scene.decal": "point options",
     "ui.storage": "",
-    "ui.send": "name payload"
+    "ui.hud": "",
+    "ui.node": "parent props?",
+    "ui.text": "parent props?",
+    "ui.image": "parent props?",
+    "ui.portrait": "parent props?",
+    "ui.meter": "parent props?",
+    "ui.button": "parent props?",
+    "ui.field": "parent props?",
+    "ui.scroll": "parent props?",
+    "ui.px": "value",
+    "ui.percent": "value",
+    "ui.menu": "name props?",
+    "ui.openMenu": "menu",
+    "ui.closeMenu": "menu",
+    "ui.destroy": "widget",
+    "ui.surface": "template builder",
+    "ui.overlay": "",
+    "ui.inventory": "options"
   },
   "server": {
     "net.players": "",
@@ -362,8 +379,7 @@
     "camera.lookAt": "x y z weight",
     "audio.play": "clip",
     "ui.hideHud": "",
-    "ui.interaction": "id text",
-    "ui.receive": "name handler"
+    "ui.interaction": "id text"
   },
   "both-only": {
     "entity:getNetworkVariable": "name default?",

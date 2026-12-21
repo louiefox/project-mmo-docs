@@ -1637,11 +1637,47 @@
     "body": "type(${1:value})$0",
     "description": "Both • type(value)"
   },
+  "Client • ui.button(parent, props?)": {
+    "scope": "luau,lua",
+    "prefix": "ui.button",
+    "body": "ui.button(${1:parent}, ${2:props})$0",
+    "description": "Client • ui.button(parent, props?)"
+  },
+  "Client • ui.closeMenu(menu)": {
+    "scope": "luau,lua",
+    "prefix": "ui.closeMenu",
+    "body": "ui.closeMenu(${1:menu})$0",
+    "description": "Client • ui.closeMenu(menu)"
+  },
+  "Client • ui.destroy(widget)": {
+    "scope": "luau,lua",
+    "prefix": "ui.destroy",
+    "body": "ui.destroy(${1:widget})$0",
+    "description": "Client • ui.destroy(widget)"
+  },
+  "Client • ui.field(parent, props?)": {
+    "scope": "luau,lua",
+    "prefix": "ui.field",
+    "body": "ui.field(${1:parent}, ${2:props})$0",
+    "description": "Client • ui.field(parent, props?)"
+  },
   "Client • ui.hideHud()": {
     "scope": "luau,lua",
     "prefix": "ui.hideHud",
     "body": "ui.hideHud()$0",
     "description": "Client • ui.hideHud()"
+  },
+  "Client • ui.hud()": {
+    "scope": "luau,lua",
+    "prefix": "ui.hud",
+    "body": "ui.hud()$0",
+    "description": "Client • ui.hud()"
+  },
+  "Client • ui.image(parent, props?)": {
+    "scope": "luau,lua",
+    "prefix": "ui.image",
+    "body": "ui.image(${1:parent}, ${2:props})$0",
+    "description": "Client • ui.image(parent, props?)"
   },
   "Client • ui.interaction(id, text)": {
     "scope": "luau,lua",
@@ -1649,23 +1685,83 @@
     "body": "ui.interaction(${1:id}, ${2:text})$0",
     "description": "Client • ui.interaction(id, text)"
   },
-  "Client • ui.receive(name, handler)": {
+  "Client • ui.inventory(options)": {
     "scope": "luau,lua",
-    "prefix": "ui.receive",
-    "body": "ui.receive(${1:name}, ${2:handler})$0",
-    "description": "Client • ui.receive(name, handler)"
+    "prefix": "ui.inventory",
+    "body": "ui.inventory(${1:options})$0",
+    "description": "Client • ui.inventory(options)"
   },
-  "Client • ui.send(name, payload)": {
+  "Client • ui.menu(name, props?)": {
     "scope": "luau,lua",
-    "prefix": "ui.send",
-    "body": "ui.send(${1:name}, ${2:payload})$0",
-    "description": "Client • ui.send(name, payload)"
+    "prefix": "ui.menu",
+    "body": "ui.menu(${1:name}, ${2:props})$0",
+    "description": "Client • ui.menu(name, props?)"
+  },
+  "Client • ui.meter(parent, props?)": {
+    "scope": "luau,lua",
+    "prefix": "ui.meter",
+    "body": "ui.meter(${1:parent}, ${2:props})$0",
+    "description": "Client • ui.meter(parent, props?)"
+  },
+  "Client • ui.node(parent, props?)": {
+    "scope": "luau,lua",
+    "prefix": "ui.node",
+    "body": "ui.node(${1:parent}, ${2:props})$0",
+    "description": "Client • ui.node(parent, props?)"
+  },
+  "Client • ui.openMenu(menu)": {
+    "scope": "luau,lua",
+    "prefix": "ui.openMenu",
+    "body": "ui.openMenu(${1:menu})$0",
+    "description": "Client • ui.openMenu(menu)"
+  },
+  "Client • ui.overlay()": {
+    "scope": "luau,lua",
+    "prefix": "ui.overlay",
+    "body": "ui.overlay()$0",
+    "description": "Client • ui.overlay()"
+  },
+  "Client • ui.percent(value)": {
+    "scope": "luau,lua",
+    "prefix": "ui.percent",
+    "body": "ui.percent(${1:value})$0",
+    "description": "Client • ui.percent(value)"
+  },
+  "Client • ui.portrait(parent, props?)": {
+    "scope": "luau,lua",
+    "prefix": "ui.portrait",
+    "body": "ui.portrait(${1:parent}, ${2:props})$0",
+    "description": "Client • ui.portrait(parent, props?)"
+  },
+  "Client • ui.px(value)": {
+    "scope": "luau,lua",
+    "prefix": "ui.px",
+    "body": "ui.px(${1:value})$0",
+    "description": "Client • ui.px(value)"
+  },
+  "Client • ui.scroll(parent, props?)": {
+    "scope": "luau,lua",
+    "prefix": "ui.scroll",
+    "body": "ui.scroll(${1:parent}, ${2:props})$0",
+    "description": "Client • ui.scroll(parent, props?)"
   },
   "Client • ui.storage()": {
     "scope": "luau,lua",
     "prefix": "ui.storage",
     "body": "ui.storage()$0",
     "description": "Client • ui.storage()"
+  },
+  "Client • ui.surface(template, builder)": {
+    "scope": "luau,lua",
+    "prefix": "ui.surface",
+    "body": "ui.surface(${1:template}, ${2:builder})$0",
+    "description": "Client • ui.surface(template, builder)"
+  },
+  "Client • ui.text(parent, props?)": {
+    "scope": "luau,lua",
+    "prefix": "ui.text",
+    "body": "ui.text(${1:parent}, ${2:props})$0",
+    "description": "Client • ui.text(parent, props?)"
   },
   "Both • vec2.add(a, b)": {
     "scope": "luau,lua",

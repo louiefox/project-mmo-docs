@@ -11,7 +11,7 @@ A world is a standalone repository. You can author it with a text editor alone. 
 1. Choose the first thing players see and do. Pick a short map ID such as `harbor`.
 2. Put `world.json` at the repository root. Its `entry_map` selects one file at `maps/<id>.json`. These two files are enough for a walkable world.
 3. Place spawns, landmarks and trigger entities on the X/Z plane. Add definitions for the features you use. List each additional runtime file once in `files`.
-4. Register systems and key listeners in `scripts/server/`. Build the interface in `ui/` and publish state from `scripts/client/`. Put common values in `scripts/shared/`. Use `scripts/entities/` for prefabs and `scripts/systems/` for shared server behavior. All script folders are optional.
+4. Register systems and key listeners in `scripts/server/`. Build the interface in Luau under `scripts/client/`. Put common values in `scripts/shared/`. Use `scripts/entities/` for prefabs and `scripts/systems/` for shared server behavior. All script folders are optional.
 5. When the owner is ready to publish, put the files on the default branch of a public GitHub repository. See [Publish and enter](#publish-and-enter).
 
 **Working with an agent?** On the [docs site](https://brickwall.dev/mmo/docs/), use **Copy agent prompt** and add the setting, what players do, and what counts as success. The complete [plain-text guide](https://brickwall.dev/mmo/docs/llms-full.txt) also works as a single attachment.
@@ -43,9 +43,9 @@ For example, this `world.json` requests a map, one HUD configuration and a scrip
 | Purpose | Paths |
 | --- | --- |
 | Settings | `player.json`, `player_hitboxes.json`, `data/<id>.json` |
-| Interface | `ui/manifest.json` and declared web resources under `ui/` |
+| Interface | Client Luau with world icons and fonts |
 | Gameplay | `attachments/<id>.json`, `rigs/<id>.json`, `loadouts/<id>.json`, `loot/<id>.json` |
-| Visuals | `models/<id>.json`, `prefabs/<id>.json`, `materials.json`, `cloth_materials.json`, `icons/<id>.svg` |
+| Visuals | `models/<id>.json`, `prefabs/<id>.json`, `materials.json`, `cloth_materials.json`, `icons/<id>.svg`, `icons/<id>.png`, `fonts/<id>.ttf` |
 | Ground vehicles and flight | `vehicle_bases/<id>.json`, `vehicles/<id>.json` |
 | Sound | `audio/<id>.wav` |
 | Scripts | `scripts/entities/<id>.luau`, `scripts/systems/<id>.luau`, `scripts/server/<id>.luau`, `scripts/client/<id>.luau`, `scripts/shared/<id>.luau`, `scripts/modules/<id>.luau` |
@@ -272,7 +272,7 @@ These calls apply for one `Render` callback cycle. Omitting them on the next fra
 | `scene.shots(frame, tick)` | Draw the displayed actors' shot effects from a snapshot at a fractional tick. |
 | `scene.hidePlayers()` | Hide live players and their projectiles. |
 | `input.lock()` | Suspend movement, aiming and weapon input. Server rules still control combat. |
-| `ui.hideHud()` | Set `view.hudHidden` for this frame and suppress anchors. Pass that flag to the screen. |
+| `ui.hideHud()` | Set `view.hudHidden` for this frame and suppress anchors. Hide the HUD root when that flag is set. |
 
 Read `camera.position()`, `camera.direction()` and `camera.screenRay(x,y)` for an origin and direction. During Render set `camera.fov(degrees)` (20–120), `camera.roll(radians)` or trigger `camera.shake(amplitude,seconds)`.
 
@@ -286,102 +286,62 @@ On the client, `ecs.find(id)` looks up a replicated entity, map placement, porta
 
 `view.target` contains the focused entity's components, `id` and horizontal `distance`, or nil. The local player also has `view.data`, `view.saved`, `view.now`, `view.width` and `view.height`.
 
-### World web UI
+### World widgets
 
-A reviewed repository can opt in by listing `ui/manifest.json` and every resource in `world.json`. The host loads the complete bundle and game data at the same Git revision. Server operators enable reviewed repositories with `web_ui: true` in the repository directory. An iframe limits access but cannot enforce CPU or heap budgets. Keep unreviewed uploads disabled.
+All client scripts can create widgets. Include `scripts/client/health.luau` in the `files` list in `world.json`. A text-only HUD needs no asset directory.
 
-To migrate an older package, remove `hud.json`, drawing calls, widget hooks and canvas hit regions. Move visual state, animation and DOM events into the document. Replace menu opening and closing with the `menu` event. Keep camera control, replay, server messages and action validation in Luau. A world without a UI manifest has no world overlay. Account, character creation, chat, voice, diagnostics and save status remain in the client.
-
-Add these paths alongside your gameplay files.
-
-```json
-["scripts/client/health.luau", "ui/manifest.json", "ui/index.html", "ui/style.css", "ui/main.js"]
-```
-
-In `ui/manifest.json`, list the allowed event names in each direction. Use case-sensitive names up to 64 bytes made of IDs separated by dots. A document can only send or receive events declared for it.
-
-```json
-{
-  "version": 1,
-  "screen": "index.html",
-  "toScreen": ["vitals", "menu", "anchors", "viewport", "transition"],
-  "fromScreen": ["screen.ready", "menu.close"]
-}
-```
-
-Use well-formed XML syntax for HTML, including quoted attributes and closed elements. Use external classic scripts, external stylesheets and paths relative to `ui/` everywhere, including CSS `url(...)`. Use lowercase IDs for directories and file stems. Avoid traversal, case aliases, imports, inline scripts, handlers, inline styles and external URLs. The host creates a transparent document and mounts the body content under `#world`. This is a complete `ui/index.html`.
-
-```html
-<html lang="en">
-  <head><link rel="stylesheet" href="style.css"/></head>
-  <body>
-    <label for="hp">Health</label><progress id="hp"></progress>
-    <button id="close" hidden="hidden">Close</button>
-    <script src="main.js"></script>
-  </body>
-</html>
-```
-
-In `ui/style.css`, style the controls and provide keyboard focus.
-
-```css
-#hp { width: min(22rem, 60vw); accent-color: #d84d67 }
-button:focus-visible { outline: 2px solid white }
-```
-
-Register handlers at file scope in `scripts/client/health.luau`. The VM starts before the document. The host sends the accepted menu name to the screen during synchronization and on every change. Use `MenuChanged` to clear transient selections after forced closure.
+Create handles at file scope. Assign properties in `Present` when the current view is available. Reads see the new values immediately. Identical assignments cost no renderer writes.
 
 ```luau
-local hp = nil
-local maximum = nil
-local function sendVitals()
-    hp = view.hud.hp
-    maximum = view.hud.maxHp
-    ui.send("vitals", {hp = hp, maximum = maximum})
-end
-ui.receive("screen.ready", sendVitals)
-hook.Add("Present", "Health.publish", function()
-    if hp ~= view.hud.hp or maximum ~= view.hud.maxHp then sendVitals() end
-end)
-hook.Add("Input", "Health.open", function(key, down)
-    if key == "J" and down then ui.send("menu", {name = "health"}) end
-end)
-ui.receive("menu.close", function()
-    ui.send("menu", {name = ""})
-end)
-```
-
-In `ui/main.js`, listen before requesting current state. Use textContent for player text.
-
-```javascript
-const hp = document.querySelector("#hp")
-const closeButton = document.querySelector("#close")
-ui.receive("vitals", state => {
-  hp.max = Math.max(1, state.maximum)
-  hp.value = state.hp
+local panel = ui.node(ui.hud(), {
+    positionType = "absolute", top = ui.px(20), left = ui.px(20),
+    width = ui.px(300), height = ui.px(80), borderRadius = ui.px(12),
+    justifyContent = "center", alignItems = "center",
+    backgroundColor = "#1a2640"
 })
-ui.receive("menu", ({name}) => { closeButton.hidden = name !== "health" })
-closeButton.onclick = () => ui.send("menu.close", {})
-ui.send("screen.ready", {})
+local health = ui.text(panel, {fontSize = 22, color = "#ffffff"})
+hook.Add("Present", "Health.update", function()
+    local h = view.hud
+    panel.visible = h.hp ~= nil and h.maxHp ~= nil and h.maxHp > 0
+    if panel.visible then
+        health.text = "Health " .. h.hp .. " / " .. h.maxHp
+        panel.backgroundColor = h.hp <= h.maxHp * 0.25 and "#76252a" or "#1a2640"
+    end
+end)
 ```
 
-Both APIs deliver copied, ordered JSON values asynchronously. Multiple listeners may register for the same name. Send current values on each `screen.ready`. The bridge keeps no event history. Send full snapshots or include a revision on incremental messages and request a new snapshot on gaps. Keep animation in CSS and one-off effects separate from state. The host checks the session, direction, rate, depth (10), node count (8,192), string length (4,096) and encoded size (96 KiB). Stay below 120 document messages and 160 Luau sends per second. Screen actions other than readiness require an active world menu.
+Use `ui.px(n)` or `ui.percent(n)` for dimensions, padding and gaps. Set `flexDirection` to `"column"` to stack children or set `display = "grid"` with a positive integer `columns`. A scroll container needs a bounded height. A meter takes numeric `value` and positive `maximum`. Colours use six or eight hexadecimal digits preceded by #. Widgets use the same icon IDs as decals. List `icons/heart.svg` or `icons/heart.png` in `world.json` under `files`, then use `image = "heart"`. For a custom font, list `fonts/display.ttf` and set `font = "display"`. Call `ui.overlay()` once to add projected labels and travel progress.
 
-Gameplay can request a menu from Start, Input, Interact, Dialogue, Loot or an active menu handler. Opening clears held controls and releases pointer lock. The platform can suspend input, force closure and restore canvas focus. Use `ui.storage()` after opening a menu to request personal storage. Wait for `view.storage` before enabling actions. A positive storage ID belongs to a loot container. Closing releases storage.
+Open menus from a permitted input or interaction. The HUD is passive. Escape and forced closure update `view.menu` and trigger `MenuChanged`. Here the Tab action requests personal storage after the host accepts the menu.
 
-For inventory, crafting and commerce, include `requestId: ui.nextId()` with each action. Check the open menu, field types, item identity, coordinates and bounds in Luau. Use `net` to ask the server to validate the session, storage access and placement. Echo the ID in the result along with `ok` and `reason`. Publish the new layout separately. Ignore stale results. A timeout has an unknown outcome. Refresh authoritative state and listings before retrying. The server echoes a commit request's `requestId` to its initiator through `CommitResult`.
+```luau
+local pack = ui.menu("inventory", {
+    width = ui.px(420), flexDirection = "column", padding = ui.px(16),
+    backgroundColor = "#17110d"
+})
+local count = ui.text(pack, {text = "Loading..."})
+local close = ui.button(pack, {height = ui.px(40), label = "Close"})
+ui.text(close, {text = "Close"})
+close.onPress = function() ui.closeMenu(pack) end
+hook.Add("Input", "Pack.open", function(key, down)
+    if down and key == "Tab" and view.player.hp > 0 then
+        ui.openMenu(pack)
+        if view.menu == "inventory" then ui.storage() end
+    end
+end)
+hook.Add("Present", "Pack.contents", function()
+    if view.menu == "inventory" then
+        local s = view.storage
+        count.text = s and s.entries and #s.entries .. " items" or "Loading..."
+    end
+end)
+```
 
-| Browser API | Use |
-| --- | --- |
-| `ui.asset(path)` | A local URL for a declared image or font. |
-| `await ui.thumbnail(model)` | A menu image URL from a model icon or the client thumbnail renderer. |
-| `ui.portrait(element)` | Register a transparent opening for the local character. Pass null to clear it. |
-| `ui.rotate(delta)` | Turn the portrait by up to 0.4 radians per request. |
-| `viewport` | Logical width, height, scale and reducedMotion. CSS pixels already include interface scaling. |
-| `anchors` | A fresh list of visible labels. Key DOM nodes by kind and id. Remove omitted nodes. |
-| `transition` | Travel state, followed by null when finished. |
+A button has one `onPress` handler. Its `onHover` handler receives true when the pointer enters and false when it leaves. A drop target receives `onDrop({id, x, y})` from the source button’s `dragId`, formatted as `itemId:x:y` with integer offsets. Replace it on a recycled row or assign `nil` to release it. A field passes its current text to `onChange` and `onSubmit`. Keep a stable item ID in each callback and recheck the active container. `ui.destroy(panel)` invalidates the subtree and its pending callbacks. Never send handles or functions over the network.
 
-A bundle can contain up to 128 UI files, 1 MiB each and 3 MiB combined. HTML, CSS, JS, static SVG up to 1024 pixels per axis, static PNG up to 2048, TTF and WOFF2 are supported. Declared textures have a combined 32 MiB budget. Gameplay icons have separate limits. The sandbox cannot directly access account data or network services. Disclose only player-visible fields. On failure, the game menu offers recovery and can restore a previously loaded compatible revision when only UI files changed.
+Use increasing request IDs for inventory and purchases. The server validates the action and returns its ID and result. Wait for confirmation and refresh an uncertain outcome before retrying. The shared `ui.inventory` helper takes a title and world functions for `open`, `request` and `feedback`. Its `update()` refreshes the visible rows from storage. See the Shooter gear script for the matching move and loot messages.
+
+The client script bundle is limited to 2 MiB. The runtime limits the live tree to 4096 widgets and 32 levels. Page large grids and keep callbacks small.
 
 ### Entity replication
 
@@ -492,35 +452,27 @@ Delivery is best effort. A successful send means local submission. Each message 
 
 ### World-space panels
 
-Add an entry to the UI manifest's `surfaces` object and declare its files. Use distinct event names per template.
+Only physical displays need a `ui` section in `world.json`. Declare up to eight display templates under `ui.surfaces`. Each dimension must be between 1 and 1024 pixels.
 
 ```json
-{
-  "noticeboard": {
-    "entry": "sign.html",
-    "width": 960,
-    "height": 288,
-    "interactive": false,
-    "toSurface": ["sign.title"]
-  }
+"ui": {
+    "surfaces": {
+        "noticeboard": {"width": 960, "height": 288, "interactive": false}
+    }
 }
 ```
 
-On a server entity with Position, set `entity:set("Display", {template = "noticeboard", offset = 2, width = 4})`. Offset is vertical in world units. Bevy uses the entity orientation and the texture aspect ratio. In client Luau, send the current content during Present so newly visible instances can initialize.
+Give a server entity a Position and a replicated Sign with a title. Set `entity:set("Display", {template = "noticeboard", offset = 2, width = 4})`. Register the client builder once at startup. The host supplies a fresh root and the entity ID when each sign comes into view.
 
 ```luau
-hook.Add("Present", "Board.title", function()
-    for _, e in ipairs(ecs.query({"Display", "Sign"})) do
-        ui.send("sign.title", {entityId = e.id, title = e.Sign.title})
-    end
+ui.surface("noticeboard", function(root, entityId)
+    local entity = ecs.find(entityId)
+    root.backgroundColor = "#11261e"
+    root.alignItems = "center"
+    root.justifyContent = "center"
+    ui.text(root, {text = entity.Sign.title, fontSize = 80, color = "#ffffff"})
 end)
 ```
-
-Use `ui.receive("sign.title", row => document.querySelector("strong").textContent = row.title)` in the sign's script. Each instance runs separately. The host culls occluded and distant displays beyond 24 units. Up to eight displays share 16 MiB of pixel buffers. Each dimension is 1–1024 pixels. Changed content triggers capture up to four times per second. Unchanged pixels reuse the texture.
-
-Use solid rectangular backgrounds and single-line text in leaf elements with left or center alignment. The snapshot fallback uses computed text size, weight, color and font after fonts load. It omits images, shadows, gradients, borders, transforms and complex text layout. Native HTML-in-Canvas can provide richer styling on supported browsers.
-
-For a simple button set `interactive` to true and declare `fromSurface`. Aim and press F within four units. The host raycasts the visible quad and dispatches a click at its local coordinates. The next permitted action reaches `ui.receive(name, function(payload, entityId) ... end)` with a host-supplied source and the same ID in `payload.entityId`. Validate access again on the server. Use a screen menu for typing and complex forms.
 
 ### Simulation hooks
 
@@ -815,7 +767,7 @@ List `player.json` to override any of these defaults. Times are in seconds.
 | `regen_delay` | 4, range 0–300 |
 | `regen_per_second` | 5, integer 0–60 |
 
-Declare a world web UI for gameplay visuals. The client owns account and safety controls.
+Declare widget UI for gameplay visuals. The client owns account and safety controls.
 
 | Client data | Fields |
 | --- | --- |
