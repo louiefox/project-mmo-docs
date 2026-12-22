@@ -54,10 +54,10 @@ Use UTF-8 JSON with double quotes, no comments, no trailing commas and only docu
 
 | Download | Maximum bytes |
 | --- | --- |
-| `world.json` | 8,192 |
-| Each model | 131,072 |
-| Each file other than the manifest, models and map | 65,536 |
-| Entry map plus all files combined, excluding the manifest | 524,288 |
+| `world.json` | 262,144 |
+| Each icon | 16,384 |
+| Each file other than the manifest, icons and maps | 1,048,576 |
+| Entry map plus all files combined, excluding the manifest | 10,485,760 |
 
 ### Publish and enter
 
@@ -78,7 +78,7 @@ Shared files run independently on the server and each client using the portable 
 
 [Download VS Code completions](world.code-snippets) or the [API catalog](api.json). The snippet file works in a workspace's `.vscode` directory. The function reference lists signatures by runtime.
 
-A file in `scripts/modules/` exports one named local function with `return name`. Import it with `local score = require("score")`. Modules can import earlier modules in filename order. The loader shares each export within a runtime. Modules use portable helpers and private locals. Only shared files may write top-level `shared.name` exports. Put hooks, input bindings, ECS queries and rendering in side-specific files. Client, module and shared sources together must fit 32 KiB and 8,192 tokens.
+A file in `scripts/modules/` exports one named local function with `return name`. Import it with `local score = require("score")`. Modules can import earlier modules in filename order. The loader shares each export within a runtime. Modules use portable helpers and private locals. Only shared files may write top-level `shared.name` exports. Put hooks, input bindings, ECS queries and rendering in side-specific files. The package and individual file size limits apply to scripts. There is no separate client bundle limit.
 
 ```luau
 -- scripts/modules/score.luau
@@ -96,7 +96,7 @@ Use `Random.new(seed)` for reproducible, independent sequences. `rng:nextNumber(
 
 `vec2.new(x,y)` and `vec3.new(x,y,z)` return records. Vector operations also accept matching coordinate records. Use `vec2.distanceXZ(a,b)` for horizontal distance. Zero vectors normalize to zero. 2D cross products return a scalar. 3D rotations and local transforms use yaw about positive Y. `vec3.fromAngles(yaw,pitch)` faces negative Z at zero. `vec3.angles(v)` returns yaw and pitch. Allow for floating-point differences across runtimes.
 
-Client scripts support numeric for loops, `pairs`, `ipairs`, `break`, `continue`, `%`, `^`, `//`, local two-value declarations and returns, and primitive writes to script-owned records and list entries. Each iteration consumes statement budget. Use named records for mutable fields. A client list holds primitives, poses, frames or flat records. Inserted records are copied. Sort homogeneous numbers or strings with `table.sort`. Client string output is capped at 160 characters. Use ASCII for consistent string indexing across sides. `string.find` and `string.gsub` use literal matches. Portable formatting supports `%s`, `%d`, `%f`, `%%`, widths up to two digits and one precision digit. Use `pcall(localFunction, ...)` to catch explicit errors and assertion failures. The client returns success and one result or error.
+Client scripts support numeric for loops, `pairs`, `ipairs`, `break`, `continue`, `%`, `^`, `//`, local two-value declarations and returns, and primitive writes to script-owned records and list entries. Use named records for mutable fields. A client list holds primitives, poses, frames or flat records. Inserted records are copied. Sort homogeneous numbers or strings with `table.sort`. Client string output is capped at 160 characters. Use ASCII for consistent string indexing across sides. `string.find` and `string.gsub` use literal matches. Portable formatting supports `%s`, `%d`, `%f`, `%%`, widths up to two digits and one precision digit. Use `pcall(localFunction, ...)` to catch explicit errors and assertion failures. The client returns success and one result or error.
 
 ### Server hooks
 
@@ -115,7 +115,7 @@ In `scripts/server/`, register listeners with `hook.Add(event, id, callback)`. A
 
 Listeners run in registration order. Reusing an ID replaces that listener in place. Use `hook.Remove(event, id)` to unsubscribe. Removals take effect immediately and new callbacks start on the next dispatch. Outside `Step`, a non-nil return, including false, stops the remaining listeners for that event. `hook.Run("Harvested", player)` dispatches a custom event and returns the first non-nil result. Only the engine can dispatch built-in events.
 
-Event names and listener IDs are case-sensitive strings of 1–64 bytes. The server supports 128 listeners, eight arguments per custom event and eight levels of nested dispatch. Player methods are available for the duration of the callback, including nested custom events.
+Event names and listener IDs are case-sensitive strings of 1–64 bytes. Custom events accept up to eight arguments. Player methods are available for the duration of the callback, including nested custom events.
 
 ### Entities and systems
 
@@ -154,17 +154,17 @@ Use `ecs.find(id)`, `ecs.spawn(id, prefab, position)` and `entity:despawn()` ins
 
 Use `entity:player()` for the associated player in the current callback, `entity:setOwner(other)` and `entity:ownerEntity()` for ownership, and `entity:parent()` and `entity:children()` for attachments. `entity:attach(parent, anchor, {cascade=true})` marks a child for cleanup when its parent disappears. Use `ecs.on("ComponentChanged", {"Crop"}, function(entity, name, before) ... end)` for script component writes. `ComponentAdded` and `ComponentRemoved` have the same signature. Filters see the resulting components. `Despawned` runs before explicit destruction.
 
-`entity:add` and `entity:set` create or replace a component. `entity:get` reads a copy. Write changes back with `set`. Ordinary world entities persist with world storage and are visible to clients. [Tool entities](#tool-entities) and moving projectiles have separate lifetimes and visibility. Each world supports 128 script entities including map triggers and 24 systems. Each entity has up to 12 components totaling 2 KiB. Each component has up to 12 named fields containing booleans, numbers up to 10¹² in magnitude or strings up to 128 bytes. Entity IDs, component names and field names follow the manifest ID rules.
+`entity:add` and `entity:set` create or replace a component. `entity:get` reads a copy. Write changes back with `set`. Ordinary world entities persist with world storage and are visible to clients. [Tool entities](#tool-entities) and moving projectiles have separate lifetimes and visibility. An ordinary script entity's components can total up to 2 KiB. Each component has up to 12 named fields containing booleans, numbers up to 10¹² in magnitude or strings up to 128 bytes. Entity IDs, component names and field names follow the manifest ID rules.
 
 `Position` uses map coordinates `x`, `z`, optional elevation `y` and optional `yaw` in radians. Omitting `y` places the entity on the terrain. An explicit `y` sets the absolute elevation. Yaw defaults to zero. `Model.id` selects the visual. `Bounds` defines a nonblocking box extending up from the entity's position, with `width`, `depth` and `height` from 0.01 to 16. It supports targeting and detection by triggers.
 
 Add `Solid` to a prop with `Position` and `Bounds` to enable collision on the next physics step. `world.objects(prefab)` lists map placements, optionally filtered, with `id, prefab, x, y, z, yaw` and optional one-based `body` index. `world.body(index)` returns a motion snapshot with `x,y,z,vx,vy,vz` and methods `:impulse(x,y,z)`, `:force(x,y,z)` for one simulation step, `:setVelocity(x,y,z)` and `:reset()`. `Collision(a,b)` reports first contact between body indices. Zero denotes other geometry.
 
-`world.raycast(from, to)` checks terrain, static cover, roofs and physics obstacles along a segment. It returns nil or `x,y,z,distance` with an optional `target`. Pass `{characters=true,ignore={player}}` as the last argument to include living on-foot players and actors while skipping a source. The default includes geometry and physics bodies. Disable either with `geometry=false` or `bodies=false`. Ignore up to 32 IDs or handles. Hits include `normal` as an XYZ record. `world.spherecast(a,b,radius,options)` and `world.boxcast(a,b,size,options)` sweep from center to center, returning the center at impact. Use a radius up to 32 or full XYZ box dimensions up to 64. A world can issue 64 casts per step. `world.overlapBox(position, triggerFields)` returns overlapping IDs. `Impact(hit)` reports projectile termination with `id, source, item, target, x, y, z`.
+`world.raycast(from, to)` checks terrain, static cover, roofs and physics obstacles along a segment. It returns nil or `x,y,z,distance` with an optional `target`. Pass `{characters=true,ignore={player}}` as the last argument to include living on-foot players and actors while skipping a source. The default includes geometry and physics bodies. Disable either with `geometry=false` or `bodies=false`. Ignore up to 32 IDs or handles. Hits include `normal` as an XYZ record. `world.spherecast(a,b,radius,options)` and `world.boxcast(a,b,size,options)` sweep from center to center, returning the center at impact. Use a radius up to 32 or full XYZ box dimensions up to 64. `world.overlapBox(position, triggerFields)` returns overlapping IDs. `Impact(hit)` reports projectile termination with `id, source, item, target, x, y, z`.
 
 ### Navigation and proximity
 
-`world.findPath(start,goal)` returns ordered XZ waypoints ending at the goal, or nil if the bounded ground search fails. `world.canReach` performs the same search. `world.nearestWalkablePoint(point,radius)` samples up to 300 units away and returns the closest clear candidate. Navigation uses static map constraints. Moving obstacles and later map changes can interrupt movement. The world shares 16 scripted searches per step.
+`world.findPath(start,goal)` returns ordered XZ waypoints ending at the goal, or nil if the bounded ground search fails. `world.canReach` performs the same search. `world.nearestWalkablePoint(point,radius)` samples up to 300 units away and returns the closest clear candidate. Navigation uses static map constraints. Moving obstacles and later map changes can interrupt movement.
 
 On either side, the fourth argument of `ecs.nearby` and `ecs.nearest` accepts `{ignore=id,exclude={"Dead"},any={"Player","Actor"}}`. The client searches visible records, returning at most 96 results.
 
@@ -246,7 +246,7 @@ During `Render`, call `scene.model(id, model, x, y, z, yaw)` each frame to place
 
 Event names and IDs are case-sensitive string literals of 1–64 bytes. Listeners run in registration order. Reusing an ID within an event replaces its callback. `hook.Remove("Present", "Lamp.prompt")` removes that listener. New listeners start on the next dispatch. A bare `return` or `return nil` ends only that callback. Any other return value, including false, stops the remaining listeners for that event.
 
-Use `hook.Run("LampChanged", value)` to dispatch a custom event with up to eight arguments. Only the engine can dispatch built-in events. Dispatch supports eight levels of nesting and 1,024 statements across a chain of listeners.
+Use `hook.Run("LampChanged", value)` to dispatch a custom event with up to eight arguments. Only the engine can dispatch built-in events.
 
 ### Client utilities
 
@@ -280,7 +280,7 @@ Render effects accept an options record with `color`, `size` and `lifetime` in s
 
 ### Client scripting
 
-The client accepts a bounded Luau subset with inline and named local callbacks, local declarations and assignment, local helper calls (eight arguments and eight nested calls), record literals, indexing, field access, arithmetic, concatenation, comparisons, boolean operators, conditionals, bounded `ipairs` loops and returns. Math functions include `math.min/max/clamp/floor/ceil/abs/sin/cos`, `math.lerp(a,b,t)`, `math.lerpAngle(a,b,t)` and `math.smoothstep(low,high,x)`. Use short unescaped strings. Arbitrary function calls and direct engine access are unavailable. The script loading section lists combined source limits.
+Client scripts run in a Luau sandbox. Math functions include `math.min/max/clamp/floor/ceil/abs/sin/cos`, `math.lerp(a,b,t)`, `math.lerpAngle(a,b,t)` and `math.smoothstep(low,high,x)`.
 
 On the client, `ecs.find(id)` looks up a replicated entity, map placement, portal, visible actor, player, vehicle or active tool. Use `for _, e in ipairs(ecs.query({"Position","Trigger"})) do ... end` to enumerate trigger entities. Pass a numeric player ID or `"player:" .. id` for a player and `"vehicle:" .. id` for a vehicle.
 
@@ -341,9 +341,9 @@ A button has one `onPress` handler. Its `onHover` handler receives true when the
 
 Use increasing request IDs for inventory and purchases. The server validates the action and returns its ID and result. Wait for confirmation and refresh an uncertain outcome before retrying. The shared `ui.inventory` helper takes a title and world functions for `open`, `request` and `feedback`. Its `update()` refreshes the visible rows from storage. See the Shooter gear script for the matching move and loot messages.
 
-An ordinary error in a client hook, timer, network receiver, widget handler or display builder stops that callback and logs an error in **Esc → Console**. Other callbacks continue. Changes made before the error remain in place. If startup fails or the execution budget runs out, world scripts stop. Open the console for details and use **Esc → Rejoin** to reload the world.
+An ordinary error in a client hook, timer, network receiver, widget handler or display builder stops that callback and logs an error in **Esc → Console**. Other callbacks continue. Changes made before the error remain in place. If startup fails, the world's client scripts stop. Open the console for details and use **Esc → Rejoin** to reload the world.
 
-The client script bundle is limited to 2 MiB. The runtime limits the live tree to 4096 widgets and 32 levels. Page large grids and keep callbacks small.
+Client scripts run synchronously without a time, instruction or Luau memory limit. An infinite loop can freeze the client. The widget tree supports up to 32 levels. Each serialized UI batch must fit within 4 MiB.
 
 ### Entity replication
 
@@ -523,7 +523,7 @@ The subject is a string. An empty subject is `""`.
 
 `Leave(id, name)` runs on disconnect. Remove session state keyed by player ID here. `Damaged(player, kind, details)` includes `details.source` and `details.amount`. Use `player:damage(amount, source, kind)` or `entity:damage(amount, source, kind)` for scripted damage, optionally supplying the source entity and a damage type ID. Actors and vehicles with health support `ecs.on("Damaged", names, function(entity, source, amount) ... end)`. `player:push(x,y,z)` sets on-foot velocity with each component between -60 and 60.
 
-Player and vehicle entities support custom components that are private by default. Publish individual components with `networkComponent`. Components last for the session or vehicle lifetime (24 components, 4 KiB). Read `Position` and `Velocity` on both. `Vehicle` includes `id, kind, pilot, pitch, roll, vx, vy, vz` and optional `vacant_seconds`. Set `Boarding` with `locked=true` or a numeric `player` allowlist entry. Keep team membership in custom components or Luau tables. Use `selectTargets` for players and `actor:setTargets(entities)` for actors.
+Player and vehicle entities support custom components that are private by default. Publish individual components with `networkComponent`. Components last for the session or vehicle lifetime (4 KiB). Read `Position` and `Velocity` on both. `Vehicle` includes `id, kind, pilot, pitch, roll, vx, vy, vz` and optional `vacant_seconds`. Set `Boarding` with `locked=true` or a numeric `player` allowlist entry. Keep team membership in custom components or Luau tables. Use `selectTargets` for players and `actor:setTargets(entities)` for actors.
 
 ### Player and world
 
@@ -555,9 +555,9 @@ State keys and player timer IDs follow the manifest ID rules. Saved integers are
 
 `world.after(id, seconds, fn)` and `world.every(id, seconds, fn)` schedule `fn(id)` in simulation time. Use `world.cancel(id)` to stop a timer. Use IDs up to 128 bytes. Reusing an ID replaces it. Times range from `1/HZ` to 86,400 seconds. Timers due in the same step run in ID order before `Update`. They reset when the script VM reloads.
 
-**Sandbox.** Server globals are `shared`, `world`, `inventory`, `loot`, `mobs`, `hook`, `net`, `ecs`, `input`, `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select` and `HZ`. Server scripts also have [`landscape`](#walkable-terrain) for height queries and startup placement. The portable libraries, package-local `require`, `assert`, `error` and `pcall` are available. There is no `print`, `task`, `game`, file access or HTTP. The VM has a 2 MiB memory budget and an execution guard of 10,000 interrupt checks per call. Initialization shares its own budget. Ordinary listener errors inside hosted callbacks are logged and dispatch continues. `world.log(message)` shares a budget of eight messages per simulation second. Fatal VM errors, invalid loadouts and errors in synchronous combat decisions can still disable scripting. During registration, `world.configure({listeners=128, systems=24, timers=64})` can lower those default limits.
+**Sandbox.** Server globals are `shared`, `world`, `inventory`, `loot`, `mobs`, `hook`, `net`, `ecs`, `input`, `math`, `pairs`, `ipairs`, `type`, `tonumber`, `tostring`, `select` and `HZ`. Server scripts also have [`landscape`](#walkable-terrain) for height queries and startup placement. The portable libraries, package-local `require`, `assert`, `error` and `pcall` are available. There is no `print`, `task`, `game`, file access or HTTP. Server Luau shares the worker’s CPU and memory allocation. Ordinary listener errors inside hosted callbacks are logged and dispatch continues. `world.log(message)` shares a budget of eight messages per simulation second. Fatal VM errors, invalid loadouts and errors in synchronous combat decisions can still disable scripting. During registration, `world.configure({listeners=128, systems=24, timers=64})` sets optional limits on listeners, systems and timers.
 
-**Scheduling.** At 60 steps per second the server processes up to 32 queued player events and eight queued input requests per step. The player queue holds 512 events and prioritizes lifecycle and timer events. Ticks are enqueued once per second when fewer than 32 events are waiting. Keep handlers short. Events can drop under load.
+**Scheduling.** The server targets 60 simulation steps per second. Each step processes the queued player events, up to eight input requests and up to eight incoming network messages. Events that need a loaded profile can be deferred. A `Tick` event is scheduled once per simulation second for each player with a listener.
 
 ## World setup
 
@@ -616,7 +616,7 @@ Add a rectangular grid of Y heights to the map. Each row runs from negative X to
 }
 ```
 
-Use at least two rows and two columns. Grid resolution, slope and elevation have no terrain-specific caps. The map shares the 524,288-byte package budget and the JSON number limit applies. Each cell splits along the diagonal from its upper right sample to its lower left. Heights interpolate linearly across each triangle. Omit `terrain` for level ground at Y = 0.
+Use at least two rows and two columns. Grid resolution, slope and elevation have no terrain-specific caps. The map shares the 10 MiB package limit and the JSON number limit applies. Each cell splits along the diagonal from its upper right sample to its lower left. Heights interpolate linearly across each triangle. Omit `terrain` for level ground at Y = 0.
 
 Add `terrain_meshes` alongside the grid or on level ground. Each mesh has a six-digit RGB `color`, absolute `[x,y,z]` vertices and triangles of three zero-based vertex indices. Each triangle must have nonzero area. Both faces are visible and solid. This example creates a raised deck with a ramp on the west side.
 
@@ -681,7 +681,7 @@ for i = 0, 23 do
 end
 ```
 
-Keep coordinates within ±1000. Up to 1024 scripted placements share the scenery budget with map layers. Combined limits are 256 model parts across distinct visuals, 40000 part instances before exclusions and an estimated 2 million triangles. Use static parts without cloth or motion. Scenery is visual only. Use objects for collisions. Portal previews sample map layers and never execute destination scripts.
+Keep coordinates within ±1000. Up to 1024 scripted placements share a limit of 2 million estimated triangles with map layers. Use static parts without cloth or motion. Scenery is visual only. Use objects for collisions. Portal previews sample map layers and never execute destination scripts.
 
 ### Models and prefabs
 
@@ -845,7 +845,7 @@ Each copy gets a stable entity ID and its own components. In a player event, use
 
 `ecs.on(event, requiredComponents, callback)` runs every matching listener in registration order. Later listeners see earlier component changes. Use `entity:emit("Fired", damage)` for custom events. Built-in events include `Equipped`, `Unequipped`, `InputCancelled`, `PrimaryPressed`, `PrimaryReleased`, `SecondaryPressed`, `SecondaryReleased` `ActionPressed` and legacy `ReloadPressed`. Left and right mouse buttons drive primary and secondary, and the tool action key defaults to R. A global binding cannot reuse a tool action key. Handle cancellation to clear temporary state such as zoom.
 
-A prefab accepts up to 32 components totaling 4 KiB. Select component names in `persist` to save changes and removals with that particular item. Other changes are temporary. Use `replicate` to expose selected components of the active tool to its holder's client through `view.tool` and client `ecs.query`. For example, replicate `Magazine` to draw ammunition and `Camera` for `zoom` (1–20) and `sensitivity` (0.05–3).
+A tool prefab’s components can total up to 4 KiB. Select component names in `persist` to save changes and removals with that particular item. Other changes are temporary. Use `replicate` to expose selected components of the active tool to its holder's client through `view.tool` and client `ecs.query`. For example, replicate `Magazine` to draw ammunition and `Camera` for `zoom` (1–20) and `sensitivity` (0.05–3).
 
 ### Shared behavior and attachments
 
@@ -918,7 +918,7 @@ Queue effects on the usable tool. An activation can combine up to eight casts an
 | `tool:healOwner(amount)` | Restore up to 255 HP to the player holding the tool. |
 | `tool:effect(spec)` | Send feedback to the holder. Optional `recoil` uses degrees from −45 to 45 and `sound` selects a world audio clip. |
 
-Moving casts accept `components` with up to eight custom components totaling 1 KiB. In flight they expose `Projectile` with `owner`, `item` and `distance`, plus `Position` and writable `Velocity`. The host handles collision, range and expiry. For a cast with `components={Gravity={acceleration=5}}`, the world can bend its trajectory each step.
+Moving casts accept `components` with custom components totaling up to 1 KiB. In flight they expose `Projectile` with `owner`, `item` and `distance`, plus `Position` and writable `Velocity`. The host handles collision, range and expiry. For a cast with `components={Gravity={acceleration=5}}`, the world can bend its trajectory each step.
 
 ```luau
 ecs.system({"Projectile","Velocity","Gravity"}, function(arrow, dt)
@@ -1116,5 +1116,5 @@ Press **Esc** and open **Console** to inspect world diagnostics, client script e
 | Validate world.json | Engine version, IDs, file count, supported paths, duplicates and map excluded from `files` |
 | Validate package | Missing model or other referenced ID, inaccessible spawn, invalid dimensions, incorrect inventory layout or missing Luau return function |
 | Apply update | Capacity, active inventories, occupied vehicles, script state and new collisions |
-| Script disabled during an event | Fix the reported script and publish a corrected revision. A nil lookup, wrong return type or exceeded budget can disable all scripts. |
+| Script disabled during an event | Fix the reported script and publish a corrected revision. An unhandled error or wrong return type can disable all scripts. |
 | Input has no effect | Check the key binding, listener, player state, inventory space, reach, target bounds and model. |
