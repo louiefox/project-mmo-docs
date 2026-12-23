@@ -1745,6 +1745,12 @@
     "body": "ui.scroll(${1:parent}, ${2:props})$0",
     "description": "Client • ui.scroll(parent, props?)"
   },
+  "Client • ui.shape(parent, props?)": {
+    "scope": "luau,lua",
+    "prefix": "ui.shape",
+    "body": "ui.shape(${1:parent}, ${2:props})$0",
+    "description": "Client • ui.shape(parent, props?)"
+  },
   "Client • ui.storage()": {
     "scope": "luau,lua",
     "prefix": "ui.storage",
@@ -1762,6 +1768,30 @@
     "prefix": "ui.text",
     "body": "ui.text(${1:parent}, ${2:props})$0",
     "description": "Client • ui.text(parent, props?)"
+  },
+  "Client • ui.vh(value)": {
+    "scope": "luau,lua",
+    "prefix": "ui.vh",
+    "body": "ui.vh(${1:value})$0",
+    "description": "Client • ui.vh(value)"
+  },
+  "Client • ui.vmax(value)": {
+    "scope": "luau,lua",
+    "prefix": "ui.vmax",
+    "body": "ui.vmax(${1:value})$0",
+    "description": "Client • ui.vmax(value)"
+  },
+  "Client • ui.vmin(value)": {
+    "scope": "luau,lua",
+    "prefix": "ui.vmin",
+    "body": "ui.vmin(${1:value})$0",
+    "description": "Client • ui.vmin(value)"
+  },
+  "Client • ui.vw(value)": {
+    "scope": "luau,lua",
+    "prefix": "ui.vw",
+    "body": "ui.vw(${1:value})$0",
+    "description": "Client • ui.vw(value)"
   },
   "Both • vec2.add(a, b)": {
     "scope": "luau,lua",

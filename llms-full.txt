@@ -312,6 +312,57 @@ end)
 
 Use `ui.px(n)` or `ui.percent(n)` for dimensions, padding and gaps. Set `flexDirection` to `"column"` to stack children or set `display = "grid"` with a positive integer `columns`. A scroll container needs a bounded height. A meter takes numeric `value` and positive `maximum`. Colours use six or eight hexadecimal digits preceded by #. Widgets use the same icon IDs as decals. List `icons/heart.svg` or `icons/heart.png` in `world.json` under `files`, then use `image = "heart"`. For a custom font, list `fonts/display.ttf` and set `font = "display"`. Call `ui.overlay()` once to add projected labels and travel progress.
 
+| Widget style | Properties |
+| --- | --- |
+| Responsive layout | `ui.vw(50)` and `ui.vh(50)` use half the viewport width and height. `ui.vmin` and `ui.vmax` use percentages of the shorter and longer sides. Combine these with `minWidth`, `maxWidth`, `minHeight`, `maxHeight` or `flexBasis`. Set `aspectRatio` to width divided by height, leaving one dimension automatic. Use `false` to clear. |
+| Spacing | Set `margin` or `padding` for all sides. Override an axis with `marginX` or `paddingY`, then individual sides with properties such as `marginTop` or `paddingLeft`. Margins can be negative. |
+| Border | `borderWidth`, `borderColor` and `borderRadius` set defaults. Override each side with e.g. `borderLeftWidth` and `borderLeftColor`, and each corner with e.g. `borderTopRightRadius`. Set `overflow = "hidden"` to clip children to the rounded corners while keeping the panel's outer shadow. |
+| Mask | Set `mask` to `"rounded"`, `"circle"`, `"ellipse"` or `"none"` to mask the widget and its descendants. A nonempty `maskImage` overrides the shape with a world icon's alpha stretched to the widget. Set it to `""` to clear. Masks rotate with the widget and can nest. Use `maskInverted` to cut out the shape inside the widget bounds and `maskFeather` in pixels to soften edges. Pointer hits use the underlying shape or 50% icon alpha before feathering. |
+| Inner shadow | Enable `innerShadow` and set `innerShadowColor`, `innerShadowX`, `innerShadowY`, `innerShadowBlur` and `innerShadowSpread`. Use `ui.px` for lengths. Offsets and spread can be negative. |
+| Backdrop | Set `backdropBlur` from `ui.px(0)` to `ui.px(64)` on a translucent panel to blur what's behind it. |
+| Image effects | Images, portraits and shapes accept `grayscale` from 0 to 1, and `brightness`, `contrast` and `saturation` from 0 to 4 (default 1). Set `silhouetteColor` to recolour opaque pixels, using its alpha to mix in the tint. Use `imageBlur` up to `ui.px(64)`, `imageOutlineWidth` up to `ui.px(16)` and `imageOutlineColor` for an outline around the visible pixels. |
+| Outline | Set `outlineWidth`, `outlineColor` and a signed `outlineOffset`. The focus ring takes precedence while focused. |
+| Shadow | Enable `boxShadow` and set `boxShadowColor`, `boxShadowX`, `boxShadowY`, `boxShadowBlur` and `boxShadowSpread`. Lengths accept `ui.px` or `ui.percent`. |
+| Transform | Numeric `scale` defaults to 1. Override either axis with `scaleX` or `scaleY`. Rotation and scaling pivot around `transformOriginX` and `transformOriginY`, each defaulting to `ui.percent(50)`. Pixel origins are measured from the top left. Higher integer `zIndex` draws above siblings. |
+| Typography | On `ui.text`, set `fontWeight` from 1 to 1000 (default 600), `italic`, and `letterSpacing` in pixels. Negative spacing is limited to 20% of the font size. Variable fonts use their weight axis. Static fonts approximate weight with thicker or thinner strokes. `lineHeight` accepts a multiple of the font size (default 1.2) or `ui.px`. |
+| Text paint | Set `textOutlineWidth` in pixels (up to 16) and `textOutlineColor`. `textGradient` accepts a linear gradient with the same stops as a background gradient and replaces the glyph colours. Set it to `false` to restore them. |
+| Text fitting | Set `textOverflow` on `ui.text` to `"ellipsis"` or `"clip"` for a single line with a constrained width. The `text` property retains the full string. The default `"visible"` uses `textWrap`. |
+| Text | `textAlign` accepts `left`, `center`, `right` or `justified` on text and fields. On text, enable `textShadow` and set `textShadowColor`, `textShadowX` and `textShadowY`. Both offsets default to `ui.px(1)`. |
+| Nine-slice image | Set `imageSlice = {left=8, top=8, right=8, bottom=8}` on an image. Insets are numbers in source pixels. The edges and centre stretch. Set `imageSlice = false` to reset. |
+| Image fitting | Give the image a width and height. `imageFit` accepts `auto`, `stretch`, `contain`, `cover` or `tile`. Nine-slice takes precedence. Use `flipX`, `flipY` or a source pixel region such as `imageRect = {x=16, y=0, width=16, height=16}`. Set `imageRect = false` to reset. |
+| Opacity | `opacity` defaults to 1. Each descendant multiplies its own colour alpha by its ancestors' opacity values. Setting opacity to zero keeps layout and input active. |
+| Motion | Set `transition` and optional `transitionDelay` in seconds. `easing` accepts `linear`, `easeIn`, `easeOut` or `easeInOut`. Subsequent changes to matching length units, colours, opacity, scale, angles, font size and meter value animate from the displayed value. Reads return the target. Set `transition = 0` to finish immediately. |
+| Button states | Set `selected` on buttons and `enabled` on controls. The prefixes `hover`, `pressed`, `selected` and `disabled` take the suffixes `Color`, `BorderColor` and `TextColor`. For example, `disabledTextColor` also colours a button's text children. Set `focusColor` for the keyboard focus ring. |
+| Rich text | `ui.text` appends `spans` after its plain text. Each span has `text` and optional `font`, `fontSize`, `color`, `underline` and `strikethrough`. Assign a new array to update or `{}` to clear. `textWrap` accepts `word`, `character` or `none`. |
+
+Use `widget.onLayout = function(box) ... end` to receive the first layout and subsequent changes. Reading `widget.bounds` also requests measurements and returns `nil` until the first result arrives. The read-only result gives `x`, `y`, `width` and `height` of the transformed bounding rectangle in logical pixels relative to the render target. `layoutWidth` and `layoutHeight` give the size before transforms. Text labels also report `textWidth` and `textHeight` for the full unwrapped text before clipping or truncation.
+
+Set `backgroundGradient` or `borderGradient` to a table with `kind` and 2 to 32 colour stops. Use `linear` or `conic` with an optional clockwise `angle` in radians, or `radial` for a centred gradient. Each stop defaults to its evenly spaced position. Explicit offsets range from 0 to 1 and must be in ascending order. Assign a new table to update a gradient or `false` to remove it.
+
+```luau
+panel.boxShadow = true
+panel.backgroundGradient = {
+    kind = "linear", angle = math.pi,
+    stops = {{color="#19394a"}, {color="#101e2b", offset=0.8}, {color="#09131f"}}
+}
+```
+
+Meters fill `right` by default. Set `direction` to `left`, `up`, `down`, `clockwise` or `counterClockwise` for other directions. Use a solid `color` or a linear `fillGradient` and set `trackColor` for the unfilled region. Set `segments` from 1 to 256 and `segmentGap` in pixels. Circular meters use `strokeWidth`, `startAngle` and `sweepAngle`. Angles are radians, starting at twelve o'clock.
+
+`ui.shape` draws a `line`, `polyline`, `polygon`, `triangle`, `circle`, `ellipse`, `ring` or `arc`. Use `color` for the fill, `strokeColor` for an outline, and pixel lengths for `strokeWidth`, `dashLength` and `dashGap`. Path points are pairs of fractions of the widget width and height. Arcs take the same angles as circular meters.
+
+```luau
+local charge = ui.meter(panel, {
+    width=ui.px(64), height=ui.px(64), direction="clockwise",
+    segments=12, strokeWidth=ui.px(6), color="#54ebc3", trackColor="#33394b",
+    value=0, maximum=100, transition=0.4, easing="easeOut"
+})
+ui.text(panel, {spans={{text="Power ", color="#54ebc3"}, {text="online", underline=true}}})
+ui.shape(panel, {shape="polyline", width=ui.px(60), height=ui.px(26),
+    points={{0,0.5},{0.3,0.5},{0.5,0},{0.7,1},{1,0.5}}, strokeWidth=ui.px(2)})
+hook.Add("Present","Charge.update",function() charge.value = view.hud.charge or 0 end)
+```
+
 Create menus at any time with `ui.menu`. Call `ui.openMenu` from any client callback, including a timer or network receiver, while the player is alive and the world is active. The HUD is passive. Escape and forced closure update `view.menu` and trigger `MenuChanged`. Here the Tab action requests personal storage after the host accepts the menu.
 
 ```luau
