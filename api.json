@@ -180,12 +180,11 @@
     "ui.vmin": "value",
     "ui.vmax": "value",
     "ui.menu": "name props?",
-    "ui.openMenu": "menu",
+    "ui.openMenu": "menu keys?",
     "ui.closeMenu": "menu",
     "ui.destroy": "widget",
     "ui.surface": "template builder",
-    "ui.overlay": "",
-    "ui.inventory": "options"
+    "ui.overlay": ""
   },
   "server": {
     "net.players": "",

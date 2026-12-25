@@ -363,7 +363,7 @@ ui.shape(panel, {shape="polyline", width=ui.px(60), height=ui.px(26),
 hook.Add("Present","Charge.update",function() charge.value = view.hud.charge or 0 end)
 ```
 
-Create menus at any time with `ui.menu`. Call `ui.openMenu` from any client callback, including a timer or network receiver, while the player is alive and the world is active. The HUD is passive. Escape and forced closure update `view.menu` and trigger `MenuChanged`. Here the Tab action requests personal storage after the host accepts the menu.
+Create menus at any time with `ui.menu`. Call `ui.openMenu` from any client callback, including a timer or network receiver, while the player is alive and the world is active. The HUD is passive. An open menu blocks gameplay keys, so pass the keys it handles as the second argument to receive them in `Input`. Escape always closes the menu. Escape and forced closure update `view.menu` and trigger `MenuChanged`. Here the Tab action requests personal storage after the host accepts the menu.
 
 ```luau
 local pack = ui.menu("inventory", {
@@ -376,7 +376,7 @@ ui.text(close, {text = "Close"})
 close.onPress = function() ui.closeMenu(pack) end
 hook.Add("Input", "Pack.open", function(key, down)
     if down and key == "Tab" and view.player.hp > 0 then
-        ui.openMenu(pack)
+        ui.openMenu(pack, {"R"})
         if view.menu == "inventory" then ui.storage() end
     end
 end)
@@ -390,7 +390,7 @@ end)
 
 A button has one `onPress` handler. Its `onHover` handler receives true when the pointer enters and false when it leaves. A drop target receives `onDrop({id, x, y})` from the source button’s `dragId`, formatted as `itemId:x:y` with integer offsets. Replace it on a recycled row or assign `nil` to release it. A field passes its current text to `onChange` and `onSubmit`. Keep a stable item ID in each callback and recheck the active container. `ui.destroy(panel)` invalidates the subtree and its pending callbacks. Never send handles or functions over the network.
 
-Use increasing request IDs for inventory and purchases. The server validates the action and returns its ID and result. Wait for confirmation and refresh an uncertain outcome before retrying. The shared `ui.inventory` helper takes a title and world functions for `open`, `request` and `feedback`. Its `update()` refreshes the visible rows from storage. See the Shooter gear script for the matching move and loot messages.
+Use increasing request IDs for inventory and purchases. The server validates the action and returns its ID and result. Wait for confirmation and refresh an uncertain outcome before retrying. See the Shooter `equipment.luau` and `gear.luau` scripts for a complete inventory screen with its move and loot messages.
 
 An ordinary error in a client hook, timer, network receiver, widget handler or display builder stops that callback and logs an error in **Esc → Console**. Other callbacks continue. Changes made before the error remain in place. If startup fails, the world's client scripts stop. Open the console for details and use **Esc → Rejoin** to reload the world.
 
@@ -828,7 +828,7 @@ Declare widget UI for gameplay visuals. The client owns account and safety contr
 | `view.hud.action` | Empty or a selected `kind` (npc, vehicle, pilot, entity or loot), `id` and `name`. Pilots also have `landed` and `blocked`. |
 | `view.labels` | Up to 48 visible labels with `kind`, `id`, `text`, screen `x` and `y`, RGB `color`, `hp` and `maxHp`. A zero maximum means no health information. |
 | `view.dialogue` | NPC `id`, `title`, `greeting` and `choices` with `title` and `reply`. Open a menu during `Dialogue` to keep the conversation active while in reach. |
-| `view.loot` | Open a menu during Loot. After loading, read title, seconds, body, feedback and entries with id and kind. Use a world network receiver to request a transfer. |
+| `view.storage` | The open container, or nil while loading. `id` is 0 for personal storage. Read `entries` and `locked`. For another container, open a menu during `Loot({id, title})` and read its items from `external`, plus `seconds` remaining and `body`. Use a world network receiver to request a transfer. |
 | `transition` | Destination name, elapsed seconds, arriving and progress from 0 to 1. |
 
 ### NPCs and portals

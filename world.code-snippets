@@ -1685,12 +1685,6 @@
     "body": "ui.interaction(${1:id}, ${2:text})$0",
     "description": "Client • ui.interaction(id, text)"
   },
-  "Client • ui.inventory(options)": {
-    "scope": "luau,lua",
-    "prefix": "ui.inventory",
-    "body": "ui.inventory(${1:options})$0",
-    "description": "Client • ui.inventory(options)"
-  },
   "Client • ui.menu(name, props?)": {
     "scope": "luau,lua",
     "prefix": "ui.menu",
@@ -1709,11 +1703,11 @@
     "body": "ui.node(${1:parent}, ${2:props})$0",
     "description": "Client • ui.node(parent, props?)"
   },
-  "Client • ui.openMenu(menu)": {
+  "Client • ui.openMenu(menu, keys?)": {
     "scope": "luau,lua",
     "prefix": "ui.openMenu",
-    "body": "ui.openMenu(${1:menu})$0",
-    "description": "Client • ui.openMenu(menu)"
+    "body": "ui.openMenu(${1:menu}, ${2:keys})$0",
+    "description": "Client • ui.openMenu(menu, keys?)"
   },
   "Client • ui.overlay()": {
     "scope": "luau,lua",
