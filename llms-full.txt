@@ -240,7 +240,7 @@ In `scripts/client/`, register callbacks with `hook.Add(event, id, callback)`. T
 
 UI and gameplay updates continue while driving and while receiving per-player data during respawn. Gameplay key listeners run on foot. Opening a menu, entering chat or losing focus releases held keys. Input listeners can observe letters except the voice keys V and M, digits, arrows, Shift and Space. Server input bindings still process gameplay independently.
 
-`view.player` exposes `id, name, x, y, z, vx, vy, vz, hp, maxHp, seated, vehicle` from the local snapshot. `camera.project(x,y,z)` returns screen coordinates and `visible`. Use `input.bind("inspect","Mouse2")` and `Action(name, pressed)` for local bindings. Mouse buttons are `Mouse1` to `Mouse3`. `audio.play("clip")` plays a listed sound locally, at most once per 80 ms.
+`view.player` exposes `id, name, x, y, z, vx, vy, vz, hp, maxHp, seated, vehicle` from the local snapshot. `camera.project(x,y,z)` returns screen coordinates and `visible`. Use `input.bind("inspect","Mouse2")` and `Action(name, pressed)` for local bindings. Mouse buttons are `Mouse1` to `Mouse3`. `audio.play("clip")` plays a listed sound locally. Scripts can start a burst of about 12 sounds, then one every 80 ms.
 
 During `Render`, call `scene.model(id, model, x, y, z, yaw)` each frame to place up to 16 local models of up to 64 parts. `scene.burst(x,y,z,color)` creates a short particle effect.
 
@@ -254,7 +254,7 @@ Use `world.after`, `world.every`, `world.cancel`, `world.remaining(id)` and `wor
 
 During Update, offer a nearby interaction using `ui.interaction(entityId,label)` and listen for `Interact(id)`. Other view fields include `view.yaw`, `view.equipped`, `view.hit` and `view.storage`. Player poses include `cameraHeight`, `cameraSide`, `crouch`, `lean` and `sprinting`.
 
-`audio.playAt(clip,point,{id="wind",loop=true,volume=0.5,pitch=1,reach=32})` plays a positional clip. Stop by ID with `audio.stop("wind",0.4)` for a fade in seconds. Up to 12 voices can play at once.
+`audio.playAt(clip,point,{id="wind",loop=true,volume=0.5,pitch=1,reach=32})` plays a positional clip. Pass nil as the point for music and other sounds without a position. Call it again with the same loop ID to change the volume, pitch or position while it plays, as often as every frame. Stop by ID with `audio.stop("wind",0.4)` for a fade in seconds. Up to 48 sounds can play at once.
 
 ### Player snapshots and camera controls
 
@@ -641,7 +641,7 @@ The entry map needs `field_limit` and `player_spawns`. Everything else below is 
 | `terrain` | Optional [grid of ground elevations](#walkable-terrain) across the field. |
 | `terrain_meshes` | Optional [solid triangles](#walkable-terrain) for cliffs, overhangs, caves and bridges. |
 | `environment`, `scenery` | Optional [ground, atmosphere and model layers](#landscape-and-lighting). |
-| `sound_sets` | Model IDs mapped to arrays of 1–8 clip IDs. See [Audio](#audio). |
+| `sound_sets` | Creature prefab, rig or model IDs mapped to arrays of 1–8 clip IDs. See [Audio](#audio). |
 | `objects`, `prefabs`, `decorations` | Colliding placements, optional inline prefab definitions and visual-only placements |
 | `talk_range`, `npcs` | Interaction distance 0.1–10, default 3. Up to 32 NPCs. |
 | `portals` | Up to 8 fixed destination gates |
@@ -1009,7 +1009,7 @@ The host tracks daily and weekly quests across worlds. Players can view progress
 
 ### Audio
 
-List `audio/<id>.wav` clips in the manifest. Use nonempty 16-bit PCM WAV, mono or stereo, 8,000–96,000 Hz. Each file still has the 65,536 byte download limit. Map a model to one or more clips with a map field such as `"sound_sets":{"oar":["swing_a","swing_b"]}`. The client picks a clip for supported weapon and creature sounds. A tool can also request a listed clip by ID with `tool:effect({sound="swing_a"})`.
+List `audio/<id>.wav` clips in the manifest. Use nonempty 16-bit PCM WAV, mono or stereo, 8,000–96,000 Hz. Each file can be up to 1 MiB. Map a creature prefab, rig or model to one or more clips with a map field such as `"sound_sets":{"oar":["swing_a","swing_b"]}`. The client picks a clip for supported weapon and creature sounds. An attacking creature uses the entry for its prefab, or its rig if there is none. A tool can also request a listed clip by ID with `tool:effect({sound="swing_a"})`.
 
 ## Creatures and multiplayer
 
