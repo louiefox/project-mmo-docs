@@ -372,6 +372,7 @@
   "client-only": {
     "input.bind": "name key",
     "input.lock": "",
+    "input.touch": "key label?",
     "scene.model": "id model x y z yaw",
     "scene.burst": "x y z color",
     "scene.actor": "from to t",

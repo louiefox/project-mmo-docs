@@ -575,6 +575,12 @@
     "body": "input.lock()$0",
     "description": "Client • input.lock()"
   },
+  "Client • input.touch(key, label?)": {
+    "scope": "luau,lua",
+    "prefix": "input.touch",
+    "body": "input.touch(${1:key}, ${2:label})$0",
+    "description": "Client • input.touch(key, label?)"
+  },
   "Client • input.value(name)": {
     "scope": "luau,lua",
     "prefix": "input.value",

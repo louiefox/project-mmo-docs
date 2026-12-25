@@ -286,6 +286,22 @@ On the client, `ecs.find(id)` looks up a replicated entity, map placement, porta
 
 `view.target` contains the focused entity's components, `id` and horizontal `distance`, or nil. The local player also has `view.data`, `view.saved`, `view.now`, `view.width` and `view.height`.
 
+`view.touch` is nil unless touch controls are showing. It then has `topLeft`, `bottomLeft` and `bottomRight`, each with the `width` and `height` the controls cover from that corner. Keep the HUD out of those areas and leave out keyboard hints.
+
+Call `input.touch(key, label)` to give a key its own touch button. The button holds the key while pressed. Labels fit about seven letters. Naming `Space`, `C`, `F`, `Tab` or `Mouse1` renames the standard button instead. Omit the label to undo either. Show a button only while its key does something:
+
+```luau
+input.touch("M", "Map")
+hook.Add("Present", "Bandage.button", function()
+    local bandages = (view.profile.counts or {}).bandage or 0
+    input.touch("H", bandages > 0 and "Heal" or nil)
+end)
+```
+
+Up to six buttons fit, or four while a shoulder weapon with a reload is held. An open menu shows up to three, for the keys passed to `ui.openMenu`.
+
+Menus work by touch without changes. Swiping scrolls a menu or `ui.scroll`. An item in a list that scrolls must be held briefly before it drags.
+
 ### World widgets
 
 All client scripts can create widgets. Include `scripts/client/health.luau` in the `files` list in `world.json`. A text-only HUD needs no asset directory.
